@@ -32,7 +32,7 @@ export const en: Dict = {
 
   searchLabel: 'Search',
   searchPlaceholder: 'Type a title, with accents…',
-  searchLocked: 'Remove “{x}” to type a keyword',
+  searchReplaces: 'Type a keyword to replace “{x}”',
   filters: 'Filters',
   openFilters: 'Open filters',
   find: 'Search',
@@ -74,6 +74,9 @@ export const en: Dict = {
   pagerTitle: '{n} movies on this page / {total} results',
   pageSizeLabel: 'Per page',
   nPages: '{n} pages',
+  yearLabel: 'Release year',
+  yearPlaceholder: 'Type a year, e.g. 2020',
+  yearHint: 'Pick a genre, a country or type a keyword to filter by year.',
   backToWatch: 'Back to what you are watching',
   typeLabel: 'Film type',
   miniResize: 'Resize the mini player',

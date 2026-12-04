@@ -36,8 +36,12 @@ export function play(p: Playing) {
 export const minimize = () => { if (state.playing && !state.mini) animate({ mini: true }) }
 export const expand = () => { if (state.mini) animate({ mini: false }) }
 export const closePlayer = () => set({ playing: null, mini: false })
-/** Rời trang xem: đang thu nhỏ thì để phát tiếp, còn lại thì dừng hẳn. */
-export const leaveWatch = () => { if (!state.mini) closePlayer() }
+/** Trang xem gọi khi mount; khi rời sang trang khác thì tự thu nhỏ video đang phát (hoãn 1 tick để StrictMode mount lại không bị thu nhỏ nhầm). */
+let onWatch = false
+export const enterWatch = () => {
+  onWatch = true
+  return () => { onWatch = false; setTimeout(() => { if (!onWatch) minimize() }, 0) }
+}
 export const setRect = (rect: Rect | null) => set({ rect })
 export function setMiniW(w: number, persist = false) {
   const miniW = clampW(w)

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import Header from '../components/Header'
@@ -12,7 +12,10 @@ import { setPager } from '../store/pager'
 
 type Base = NonNullable<Recent['base']>
 type Tab = Base['kind']
-interface Filters { q: string; base: Base | null; type: MovieType | null }
+interface Filters { q: string; base: Base | null; type: MovieType | null; year: string | null }
+/** Lọc theo năm chỉ áp dụng được khi tìm từ khoá / theo thể loại / theo quốc gia (danh-sach/* bỏ qua `year`). */
+const yearOk = (f: Filters) => !!(f.q.trim() || f.base?.kind === 'genre' || f.base?.kind === 'country')
+const THIS_YEAR = new Date().getFullYear()
 
 const fromParams = (sp: URLSearchParams): Filters => {
   const kind = sp.get('bk') as Tab | null, slug = sp.get('bs')
@@ -21,6 +24,7 @@ const fromParams = (sp: URLSearchParams): Filters => {
     q: sp.get('q') ?? '',
     base: kind && slug ? { kind, slug, label: sp.get('bl') ?? slug } : null,
     type: type === 'series' || type === 'single' ? type : null,
+    year: /^\d{4}$/.test(sp.get('y') ?? '') ? sp.get('y') : null,
   }
 }
 const toParams = (f: Filters, page = 1) => {
@@ -28,6 +32,7 @@ const toParams = (f: Filters, page = 1) => {
   if (f.q.trim()) p.set('q', f.q.trim())
   if (f.base) { p.set('bk', f.base.kind); p.set('bs', f.base.slug); p.set('bl', f.base.label) }
   if (f.type) p.set('t', f.type)
+  if (f.year && yearOk(f)) p.set('y', f.year)
   if (page > 1) p.set('p', String(page))
   return p
 }
@@ -36,18 +41,18 @@ const baseLabel = (b: Base, t: T) => (b.kind === 'list' ? t(LISTS.find((l) => l.
 
 // Kiểu hiển thị của từng loại chip (màu, icon, class) — khớp mockup.
 const KIND = {
-  kw: { cls: '', icon: <SearchIcon size={15} /> },
+  kw: { cls: 'kw', icon: <SearchIcon size={15} /> },
   genre: { cls: 'genre', icon: <TagIcon size={15} /> },
   country: { cls: 'country', icon: <GlobeIcon size={15} /> },
   list: { cls: 'list', icon: <ListIcon size={15} /> },
+  year: { cls: 'year', icon: <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg> },
 } as const
 
-function Chip({ kind, label, onRemove, removeLabel, tag }: { kind: keyof typeof KIND; label: string; onRemove?: () => void; removeLabel?: string; tag?: ReactNode }) {
+function Chip({ kind, label, onRemove, removeLabel }: { kind: keyof typeof KIND; label: string; onRemove?: () => void; removeLabel?: string }) {
   return (
     <span className={`chip ${KIND[kind].cls}`}>
       {KIND[kind].icon}<span>{label}</span>
       {onRemove && <button type="button" onClick={onRemove} aria-label={removeLabel}><CloseIcon size={12} /></button>}
-      {tag}
     </span>
   )
 }
@@ -64,14 +69,12 @@ function TypeChip({ type, t, onRemove, mini = true }: { type: MovieType; t: T; o
 /** Hàng chip của bộ lọc: dùng cho cả bản nháp trong panel lẫn bộ lọc đã áp dụng. */
 function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Partial<Filters>) => void; t: T; showType?: boolean }) {
   const kw = f.q.trim()
-  const ty = (mini: boolean) => (showType && f.type ? <TypeChip type={f.type} t={t} mini={mini} onRemove={() => set({ type: null })} /> : null)
-  // Loại phim nằm gọn trong chip chính (từ khoá / bộ lọc nền) như mockup; chỉ có loại phim thì tự đứng một chip.
   return (
     <>
-      {kw && <Chip kind="kw" label={kw} onRemove={() => set({ q: '' })} removeLabel={t('removeKeyword')} tag={f.base ? null : ty(true)} />}
-      {f.base && <Chip kind={f.base.kind} label={baseLabel(f.base, t)}
-        onRemove={() => set({ base: null })} removeLabel={t('removeX', { x: baseLabel(f.base, t) })} tag={ty(true)} />}
-      {!kw && !f.base && ty(false)}
+      {kw && <Chip kind="kw" label={kw} onRemove={() => set({ q: '' })} removeLabel={t('removeKeyword')} />}
+      {f.base && <Chip kind={f.base.kind} label={baseLabel(f.base, t)} onRemove={() => set({ base: null })} removeLabel={t('removeX', { x: baseLabel(f.base, t) })} />}
+      {showType && f.type && <TypeChip type={f.type} t={t} mini={false} onRemove={() => set({ type: null })} />}
+      {f.year && yearOk(f) && <Chip kind="year" label={f.year} onRemove={() => set({ year: null })} removeLabel={t('removeX', { x: f.year })} />}
     </>
   )
 }
@@ -81,7 +84,7 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
   const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
   const items = (q.data?.items ?? []).slice(0, 6)
   if (!items.length) return null
-  const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null })}`
+  const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null, year: null })}`
   return (
     <section>
       <div className="section-head" style={{ marginBottom: 20 }}>
@@ -105,11 +108,36 @@ const readSize = () => { const n = +(localStorage.getItem(SIZE_KEY) ?? 0); retur
 const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 640px)') : null
 const subMobile = (l: () => void) => { mq?.addEventListener('change', l); return () => mq?.removeEventListener('change', l) }
 
+/** Công tắc chọn một trong nhiều như nav: viên thuốc trượt sang mục đang chọn. */
+function TypeSwitch({ value, onChange, items, label }: { value: MovieType | null; onChange: (v: MovieType | null) => void; items: { v: MovieType | null; label: string }[]; label: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [pill, setPill] = useState({ x: 0, w: 0, on: false })
+  const measure = () => {
+    const a = box.current?.querySelector<HTMLElement>('.on')
+    if (a) setPill({ x: a.offsetLeft, w: a.offsetWidth, on: true })
+  }
+  useLayoutEffect(measure, [value, items.map((i) => i.label).join()])
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(measure)
+    ro.observe(box.current!)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div className="tsw" role="group" aria-label={label} ref={box}>
+      <span className="tsw-pill" aria-hidden="true" style={{ transform: `translateX(${pill.x}px)`, width: pill.w, opacity: pill.on ? 1 : 0 }} />
+      {items.map((i) => (
+        <button key={i.v ?? 'all'} type="button" className={`tsw-i${value === i.v ? ' on' : ''}`} aria-pressed={value === i.v} onClick={() => onChange(i.v)}>{i.label}</button>
+      ))}
+    </div>
+  )
+}
+
 function fetchResults(f: Filters, page: number, size: number, qc: QueryClient): Promise<Page> {
-  if (f.q.trim()) return search(f.q.trim(), page, size)
+  const y = f.year && yearOk(f) ? +f.year : undefined
+  if (f.q.trim()) return search(f.q.trim(), f.type ?? undefined, page, size, y)
   const b = f.base
-  if (b?.kind === 'genre') return byGenre(b.slug, f.type ?? undefined, page, size)
-  if (b?.kind === 'country') return byCountry(b.slug, f.type ?? undefined, page, size)
+  if (b?.kind === 'genre') return byGenre(b.slug, f.type ?? undefined, page, size, y)
+  if (b?.kind === 'country') return byCountry(b.slug, f.type ?? undefined, page, size, y)
   // danh-sach/* không nhận limit: ghép từ các trang 20 phim, cache từng trang API để đổi cỡ trang không gọi lại.
   const slug = b?.kind === 'list' ? b.slug : f.type === 'single' ? 'phim-le' : 'phim-bo'
   return listPaged((p) => qc.ensureQueryData({ queryKey: ['list', slug, p], queryFn: () => list(slug, p), staleTime: 5 * 60_000 }), page, size)
@@ -123,11 +151,39 @@ export default function Search() {
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
   const [draft, setDraft] = useState<Filters>(applied)
   const [panel, setPanel] = useState(false)
-  // Giữ panel trong DOM thêm 250ms sau khi đóng để chạy animation thoát (khớp .panel.out trong styles.css).
+  const [yrText, setYrText] = useState('')
+  // Năm đổi từ ngoài (mở lại panel, Huỷ, xoá chip) thì ô nhập theo
+  useEffect(() => { if (draft.year) setYrText(draft.year); else setYrText((v) => (v.length === 4 ? '' : v)) }, [draft.year])
+  // Giữ panel trong DOM thêm 280ms sau khi đóng để chạy animation thoát (khớp .panel.out trong styles.css).
   const [mounted, setMounted] = useState(false)
+  // Desktop: panel dài từ mép trái ô tìm tới mép phải nút Bộ lọc (đo từ header; mobile ẩn ô này nên không áp dụng).
+  const [span, setSpan] = useState<{ left: number; width: number; top: number; ox: number; tab: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!panel && !mounted) return
+    const measure = () => {
+      const a = document.querySelector<HTMLElement>('.hc-box .sb-form'), b = document.querySelector<HTMLElement>('.hc-box .filter-btn')
+      if (!a?.offsetParent || !b) return setSpan(null)
+      const br = b.getBoundingClientRect(), l = a.getBoundingClientRect().left
+      // top: ngay dưới nút Bộ lọc; ox: panel "mọc" ra từ tâm nút (transform-origin)
+      setSpan({ left: l, width: br.right - l, top: br.bottom, tab: br.width, ox: br.left + br.width / 2 - l })
+    }
+    measure()
+    addEventListener('resize', measure)
+    return () => removeEventListener('resize', measure)
+  }, [panel, mounted])
+  // Bấm ra ngoài hoặc Esc = Huỷ (bỏ bản nháp); nút Bộ lọc tự bật/tắt nên bỏ qua
+  useEffect(() => {
+    if (!panel) return
+    const close = () => { setDraft(applied); setPanel(false) }
+    const down = (e: PointerEvent) => { if (!(e.target as Element).closest('.panel, .filter-btn')) close() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [panel, applied])
   useEffect(() => {
     if (panel) return setMounted(true)
-    const id = setTimeout(() => setMounted(false), 250)
+    const id = setTimeout(() => setMounted(false), 280)
     return () => clearTimeout(id)
   }, [panel])
   const [tab, setTab] = useState<Tab>('genre')
@@ -145,7 +201,8 @@ export default function Search() {
   const patch = (n: Partial<Filters>) => setDraft((d) => ({ ...d, ...n }))
   const kw = applied.q.trim()
   const hasApplied = !!(kw || applied.base || applied.type)
-  const clientType = !!applied.type && (!!kw || applied.base?.kind === 'list')
+  // Chỉ danh-sach/* bỏ qua `type`; tìm từ khoá, thể loại, quốc gia đều lọc ở server.
+  const clientType = !!applied.type && !kw && applied.base?.kind === 'list'
 
   const qc = useQueryClient()
   const [pref, setPref] = useState(readSize)
@@ -180,7 +237,9 @@ export default function Search() {
   }
   // Áp dụng ngay khi bỏ một chip / đổi loại phim ở hàng đã áp dụng.
   const setApplied = (n: Partial<Filters>) => setSp(toParams({ ...applied, ...n }))
-  const clearAll = () => { setDraft({ q: '', base: null, type: null }); setSp(new URLSearchParams()) }
+  // Nút ✕ ở ô tìm chỉ xoá chữ, giữ nguyên bộ lọc (thể loại / quốc gia / loại phim).
+  const clearText = () => { patch({ q: '' }); setSp(toParams({ ...applied, q: '' })); focusInput() }
+  const clearAll = () => { setDraft({ q: '', base: null, type: null, year: null }); setSp(new URLSearchParams()) }
 
   const items = (results.data?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
   const pg = results.data?.pagination
@@ -192,8 +251,7 @@ export default function Search() {
   const options: { slug: string; label: string }[] = tab === 'list'
     ? LISTS.map((l) => ({ slug: l.slug, label: t(l.label) }))
     : (opts.data ?? []).map((o) => ({ slug: o.slug, label: o.name }))
-  const draftCount = (draft.q.trim() ? 1 : 0) + (draft.base ? 1 : 0) + (draft.type ? 1 : 0)
-  const locked = !!draft.base
+  const draftCount = (draft.q.trim() ? 1 : 0) + (draft.base ? 1 : 0) + (draft.type ? 1 : 0) + (draft.year && yearOk(draft) ? 1 : 0)
   const empty = results.data && items.length === 0
   // Đưa phân trang lên Header (thanh nổi ở desktop, nằm trong thanh nav ở mobile).
   useEffect(() => {
@@ -215,10 +273,10 @@ export default function Search() {
   // Ô tìm + nút bộ lọc dùng ở hai chỗ: header (desktop) và thanh kính phía trên trang (mobile); CSS ẩn bản không dùng.
   const field = (
     <form className="sb-form" role="search" onSubmit={(e) => { e.preventDefault(); commit(draft) }}>
-      <input className="sb-input" value={draft.q} onChange={(e) => patch({ q: e.target.value })} disabled={locked} aria-label={t('searchLabel')}
-        placeholder={locked ? t('searchLocked', { x: baseLabel(draft.base!, t) }) : t('searchPlaceholder')} />
-      {(hasApplied || draftCount > 0) && (
-        <button type="button" className="btn round" onClick={clearAll} aria-label={t('clearSearch')} title={t('clearSearch')}><CloseIcon size={18} /></button>
+      <input className="sb-input" value={draft.q} onChange={(e) => patch(e.target.value ? { q: e.target.value, base: null } : { q: '' })} aria-label={t('searchLabel')}
+        placeholder={draft.base ? t('searchReplaces', { x: baseLabel(draft.base, t) }) : t('searchPlaceholder')} />
+      {draft.q && (
+        <button type="button" className="btn round" onClick={clearText} aria-label={t('clearSearch')} title={t('clearSearch')}><CloseIcon size={12} /></button>
       )}
     </form>
   )
@@ -227,31 +285,33 @@ export default function Search() {
       <FilterIcon size={16} /><span className="lbl">{t('filters')}</span>{draftCount > 0 && <span className="badge">{draftCount}</span>}
     </button>
   )
+  // Hàng chip bộ lọc + số kết quả: cố định cùng header (desktop) / thanh kính (mobile), chỉ phim cuộn bên dưới.
+  const resultsBar = hasApplied && (
+    <>
+      <div className="chips"><ActiveChips f={applied} set={setApplied} t={t} /></div>
+      {pg && !empty && <span className="count">{t('results', { n: clientType ? items.length : pg.totalItems })}</span>}
+    </>
+  )
   const headerSearch = (
     <div className="hc-box">
       {field}
-      <div className="hc-chips">
-        {draft.base && <Chip kind={draft.base.kind} label={baseLabel(draft.base, t)} />}
-        {draft.type && <TypeChip type={draft.type} t={t} mini={false} />}
-      </div>
       {filterBtn}
     </div>
   )
 
   return (
     <div className="search-page">
-      <Header center={headerSearch} />
+      <Header center={headerSearch} sub={resultsBar || undefined} />
       <section className="search-top">
-        <div className="search-bar-m">{field}{filterBtn}</div>
+        <div className="search-bar-m"><div className="sbm-row">{field}{filterBtn}</div>{resultsBar && <div className="rbar">{resultsBar}</div>}</div>
 
         {(panel || mounted) && (
-          <div className={`panel${panel ? '' : ' out'}`}>
+          <div className={`panel${panel ? '' : ' out'}`} style={span ? { left: span.left, width: span.width, top: span.top, maxHeight: `calc(100vh - ${span.top + 24}px)`, transformOrigin: `${span.ox}px 0`, ['--tab-w' as string]: `${span.tab}px` } : undefined}>
             <div>
-              <div className="step"><i>1</i>{t('filterBy')}</div>
               <div className="chips tabs">
                 {tabs.map((x) => (
-                  <button key={x.id} type="button" className={`btn tabbtn${tab === x.id ? ' on' : ''}`} onClick={() => setTab(x.id)}>
-                    {draft.base?.kind === x.id && <span className="dot" style={{ background: x.dot }} />}{x.label}
+                  <button key={x.id} type="button" className={`btn tabbtn ${x.id}${tab === x.id ? ' on' : ''}`} onClick={() => setTab(x.id)}>
+                    <span className="dot" style={{ ['--d' as string]: x.dot }} />{x.label}
                   </button>
                 ))}
               </div>
@@ -263,21 +323,37 @@ export default function Search() {
                   return (
                     <button key={o.slug} type="button" className={`opt ${tab}${on ? ' on' : ''}`} aria-pressed={on}
                       onClick={() => patch(on ? { base: null } : { base: { kind: tab, slug: o.slug, label: o.label }, q: '' })}>
-                      <span className="opt-l">{o.label}</span>{on && <CloseIcon size={12} />}
+                      <span className="opt-l">{o.label}</span>
                     </button>
                   )
                 })}
               </div>
             </div>
 
-            <div>
-              <div className="step two"><i>2</i><span className="d-only">{t('addType')}</span><span className="m-only">{t('typeLabel')}</span></div>
-              <div className="chips types">
-                <button type="button" className={`typeopt all${!draft.type ? ' on' : ''}`} onClick={() => patch({ type: null })}>{t('all')}</button>
-                {(['series', 'single'] as const).map((k) => (
-                  <button key={k} type="button" className={`typeopt${draft.type === k ? ' on' : ''}`} aria-pressed={draft.type === k}
-                    onClick={() => patch({ type: draft.type === k ? null : k })}>{t(kindKey(k))}</button>
-                ))}
+            <div className="extra-sec">
+              <div className="type-sec">
+                <div className="step">{t('typeLabel')}</div>
+                <TypeSwitch value={draft.type} onChange={(v) => patch({ type: v })} label={t('typeLabel')}
+                  items={[{ v: null, label: t('all') }, ...(['series', 'single'] as const).map((k) => ({ v: k, label: t(kindKey(k)) }))]} />
+              </div>
+              <div className="year-sec">
+                <label className="step" htmlFor="year-input">{t('yearLabel')}</label>
+                <div className="yr-field">
+                  {/* 4 ô số: một input thật (gõ, dán, xoá) phủ lên 4 ô hiển thị. Đủ 4 số trong 1900 → năm nay mới lọc */}
+                  <div className={`yr-cells${yearOk(draft) ? '' : ' off'}`}>
+                    {[0, 1, 2, 3].map((i) => <span key={i} className={`yr-cell${yrText[i] ? ' f' : ''}${i === yrText.length ? ' cur' : ''}`}>{yrText[i] ?? ''}</span>)}
+                    <input id="year-input" className="yr-input" inputMode="numeric" autoComplete="off" maxLength={4} disabled={!yearOk(draft)} value={yrText} aria-label={t('yearLabel')}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/\D/g, '')
+                        setYrText(v)
+                        if (!v) patch({ year: null })
+                        else if (v.length === 4 && +v >= 1900 && +v <= THIS_YEAR) patch({ year: v })
+                        else if (draft.year) patch({ year: null })
+                      }} />
+                  </div>
+                  {(yrText || draft.year) && <button type="button" className="yr-clear" aria-label={t('removeX', { x: t('yearLabel') })} onClick={() => { setYrText(''); patch({ year: null }) }}><CloseIcon size={12} /></button>}
+                </div>
+                <p className="muted year-hint">{t('yearHint')}</p>
               </div>
             </div>
 
@@ -296,17 +372,6 @@ export default function Search() {
       <div className="search-scroll">
         {hasApplied ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div className="section-head">
-              <div className="chips">
-                <ActiveChips f={applied} set={setApplied} t={t} showType={false} />
-                <button type="button" className={`pill${!applied.type ? ' on' : ''}`} onClick={() => setApplied({ type: null })}>{t('all')}</button>
-                {(['series', 'single'] as const).map((k) => (
-                  <button key={k} type="button" className={`pill${applied.type === k ? ' on' : ''}`} aria-pressed={applied.type === k}
-                    onClick={() => setApplied({ type: applied.type === k ? null : k })}>{t(kindKey(k))}</button>
-                ))}
-              </div>
-              {pg && !empty && <span className="count">{t('results', { n: clientType ? items.length : pg.totalItems })}</span>}
-            </div>
             <QueryState loading={results.isLoading} error={results.isError} retry={() => results.refetch()} />
             {clientType && items.length > 0 && <p className="count">{t('typeFilterNote')}</p>}
             {empty ? (

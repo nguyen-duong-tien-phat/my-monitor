@@ -8,7 +8,7 @@ import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
 import { detail, durationSec, type Movie } from '../api/movies'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
-import { closePlayer, expand, leaveWatch, minimize, play, usePlayer } from '../store/player'
+import { closePlayer, enterWatch, expand, minimize, play, usePlayer } from '../store/player'
 
 const MAX_CAST = 5
 
@@ -23,8 +23,8 @@ export default function Watch() {
   const { mini } = usePlayer()
   useSlot(slot)
   useEffect(() => setServerIdx(0), [slug])
-  // Rời trang xem thì dừng phát, trừ khi vừa bấm "Thu nhỏ".
-  useEffect(() => leaveWatch, [])
+  // Rời trang xem thì video tự thu nhỏ thành mini player.
+  useEffect(enterWatch, [])
 
   const movie = q.data?.movie
   const servers = q.data?.servers ?? []

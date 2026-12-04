@@ -30,7 +30,7 @@ export const vi = {
 
   searchLabel: 'Tìm kiếm',
   searchPlaceholder: 'Gõ tên phim, có dấu…',
-  searchLocked: 'Bỏ “{x}” để gõ từ khoá',
+  searchReplaces: 'Gõ từ khoá để thay “{x}”',
   filters: 'Bộ lọc',
   openFilters: 'Mở bộ lọc',
   find: 'Tìm',
@@ -72,6 +72,9 @@ export const vi = {
   pagerTitle: '{n} phim trên trang này / {total} kết quả',
   pageSizeLabel: 'Phim mỗi trang',
   nPages: '{n} trang',
+  yearLabel: 'Năm phát hành',
+  yearPlaceholder: 'Nhập năm, vd 2020',
+  yearHint: 'Chọn thể loại, quốc gia hoặc gõ từ khoá để lọc theo năm.',
   backToWatch: 'Quay lại phim đang xem',
   typeLabel: 'Loại phim',
   miniResize: 'Đổi cỡ khung xem',

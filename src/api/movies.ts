@@ -78,14 +78,14 @@ export async function listPaged(fetchPage: (apiPage: number) => Promise<Page>, p
   }
 }
 
-export const search = (keyword: string, page = 1, limit = PER_PAGE) =>
-  get<Page>('tim-kiem', { keyword, page, limit })
+export const search = (keyword: string, type: MovieType | undefined, page = 1, limit = PER_PAGE, year?: number) =>
+  get<Page>('tim-kiem', { keyword, type, page, limit, year })
 
-export const byGenre = (slug: string, type: MovieType | undefined, page = 1, limit = PER_PAGE) =>
-  get<Page>(`the-loai/${slug}`, { type, page, limit })
+export const byGenre = (slug: string, type: MovieType | undefined, page = 1, limit = PER_PAGE, year?: number) =>
+  get<Page>(`the-loai/${slug}`, { type, page, limit, year })
 
-export const byCountry = (slug: string, type: MovieType | undefined, page = 1, limit = PER_PAGE) =>
-  get<Page>(`quoc-gia/${slug}`, { type, page, limit })
+export const byCountry = (slug: string, type: MovieType | undefined, page = 1, limit = PER_PAGE, year?: number) =>
+  get<Page>(`quoc-gia/${slug}`, { type, page, limit, year })
 
 export const genres = () => get<{ data: { items: Term[] } }>('the-loai').then((r) => r.data.items)
 export const countries = () => get<{ data: { items: Term[] } }>('quoc-gia').then((r) => r.data.items)
