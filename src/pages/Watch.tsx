@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
 import { QueryState } from '../components/State'
-import { BookmarkIcon, NextIcon, PrevIcon, GlobeIcon, TagIcon } from '../components/Icons'
+import { BookmarkIcon, ExpandIcon, NextIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
+import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
 import { detail, durationSec, type Movie } from '../api/movies'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
-import { useWatchTracker } from '../hooks/useWatchTracker'
+import { closePlayer, expand, leaveWatch, minimize, play, usePlayer } from '../store/player'
 
 const MAX_CAST = 5
 
@@ -18,7 +19,12 @@ export default function Watch() {
   const { saved, history } = useLibrary()
   const q = useQuery({ queryKey: ['movie', slug], queryFn: () => detail(slug) })
   const [serverIdx, setServerIdx] = useState(0)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const { mini } = usePlayer()
+  useSlot(slot)
   useEffect(() => setServerIdx(0), [slug])
+  // Rời trang xem thì dừng phát, trừ khi vừa bấm "Thu nhỏ".
+  useEffect(() => leaveWatch, [])
 
   const movie = q.data?.movie
   const servers = q.data?.servers ?? []
@@ -33,10 +39,16 @@ export default function Watch() {
   const idx = cur ? eps.indexOf(cur) : -1
   const total = parseInt(movie?.episode_total ?? '', 10) || null
 
-  useWatchTracker(entry && cur ? {
-    entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total,
-    durationSec: durationSec(movie?.time), isLast: idx === eps.length - 1 && (!total || eps.length >= total),
-  } : null)
+  const dur = durationSec(movie?.time)
+  const isLast = idx === eps.length - 1 && (!total || eps.length >= total)
+  useEffect(() => {
+    if (!entry || !movie) return
+    if (!cur) return closePlayer()
+    play({
+      src: cur.link_embed, to: `/phim/${slug}/${cur.slug}`,
+      track: { entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total, durationSec: dur, isLast },
+    })
+  }, [movie, cur?.link_embed, cur?.slug, cur?.name, total, dur, isLast]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const title = movie ? titles(movie, lang) : null
   useEffect(() => { if (title) document.title = `${title.main} · ${t('appName')}` }, [title?.main, t])
@@ -112,26 +124,38 @@ export default function Watch() {
     +(movie.tmdb?.vote_average ?? 0) > 0 ? `TMDB ${movie.tmdb.vote_average}` : null,
   ].filter(Boolean).join(' · ')
 
-  const solo = movie.type === 'single' && servers.length <= 1 && eps.length <= 1
   const upcoming = total && total > eps.length && total <= 500 ? total - eps.length : 0
+  // Phim chỉ có 1 tập (phim lẻ…): không cần chuyển tập, và không cần cột tập nếu cũng không có server khác / tập sắp ra.
+  const oneEp = eps.length <= 1
+  const solo = oneEp && servers.length <= 1 && !upcoming
 
   return (
     <div className="fit-page">
       <Header />
       <div className="watch" style={solo ? { gridTemplateColumns: 'minmax(0,1fr)' } : undefined}>
         <main className="watch-main">
-          <div className="player-box">
-            <div className="player">
-              <iframe key={cur.link_embed} src={cur.link_embed} title={t('playerTitle', { name: title!.main })}
-                allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
-            </div>
+          <div className={`player${mini ? ' docked' : ''}`} ref={setSlot}>
+            {mini && (
+              <>
+                <img src={movie.poster_url} alt="" />
+                <div className="docked-body">
+                  <b>{t('docked')}</b>
+                  <button type="button" className="btn primary" onClick={expand}><ExpandIcon size={14} />{t('miniOpen')}</button>
+                </div>
+              </>
+            )}
           </div>
           <div className="bar-row">
+            {oneEp ? <span /> : (
+              <div className="row-gap">
+                <button type="button" className="btn" onClick={() => go(idx - 1)} disabled={idx <= 0}><PrevIcon size={14} />{t('prevEp')}</button>
+                <button type="button" className="btn primary" onClick={() => go(idx + 1)} disabled={idx >= eps.length - 1}>{t('nextEp')}<NextIcon size={14} /></button>
+              </div>
+            )}
             <div className="row-gap">
-              <button type="button" className="btn" onClick={() => go(idx - 1)} disabled={idx <= 0}><PrevIcon size={14} />{t('prevEp')}</button>
-              <button type="button" className="btn primary" onClick={() => go(idx + 1)} disabled={idx >= eps.length - 1}>{t('nextEp')}<NextIcon size={14} /></button>
-            </div>
-            <div className="row-gap">
+              <button type="button" className="btn" onClick={mini ? expand : minimize}>
+                {mini ? <ExpandIcon size={14} /> : <ShrinkIcon size={14} />}{mini ? t('expand') : t('minimize')}
+              </button>
               {saveButton}
             </div>
           </div>

@@ -66,6 +66,12 @@ export const en: Dict = {
   nMovies: '{n} movies',
   nMovies1: '{n} movie',
 
+  minimize: 'Minimize',
+  expand: 'Enlarge',
+  docked: 'Playing in the mini player',
+  miniOpen: 'Back to the big player',
+  miniResize: 'Resize the mini player',
+  close: 'Close',
   prevEp: 'Previous',
   nextEp: 'Next',
   episodes: 'Episodes',

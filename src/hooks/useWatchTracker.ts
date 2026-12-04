@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { getState, upsertHistory, type Entry } from '../store/library'
 
-interface Args {
+export interface Args {
   entry: Entry
   ep: { slug: string; name: string }
   epTotal: number | null

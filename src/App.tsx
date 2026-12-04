@@ -4,6 +4,7 @@ import Search from './pages/Search'
 import Watch from './pages/Watch'
 import Profile from './pages/Profile'
 import OverlayScrollbar from './components/OverlayScrollbar'
+import PlayerHost from './components/PlayerHost'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/cua-toi" element={<Profile />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <PlayerHost />
     </>
   )
 }
