@@ -72,6 +72,8 @@ export const en: Dict = {
   miniOpen: 'Back to the big player',
   pageN: 'Page {n}',
   pagerTitle: '{n} movies on this page / {total} results',
+  pageSizeLabel: 'Per page',
+  nPages: '{n} pages',
   backToWatch: 'Back to what you are watching',
   typeLabel: 'Film type',
   miniResize: 'Resize the mini player',

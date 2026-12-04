@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
 import { QueryState } from '../components/State'
 import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, SearchIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
-import { LISTS, byCountry, byGenre, countries, genres, itemType, list, search, type MovieType, type Page } from '../api/movies'
+import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type MovieType, type Page } from '../api/movies'
 import { unwatched, useLibrary, type Recent } from '../store/library'
 import { setPager } from '../store/pager'
 
@@ -98,13 +98,21 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
   )
 }
 
-function fetchResults(f: Filters, page: number): Promise<Page> {
-  if (f.q.trim()) return search(f.q.trim(), page)
+const SIZES = [5, 10, 15, 20, 50, 100]
+const MOBILE_MAX = 20
+const SIZE_KEY = 'my-monitor:pagesize'
+const readSize = () => { const n = +(localStorage.getItem(SIZE_KEY) ?? 0); return SIZES.includes(n) ? n : 20 }
+const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 640px)') : null
+const subMobile = (l: () => void) => { mq?.addEventListener('change', l); return () => mq?.removeEventListener('change', l) }
+
+function fetchResults(f: Filters, page: number, size: number, qc: QueryClient): Promise<Page> {
+  if (f.q.trim()) return search(f.q.trim(), page, size)
   const b = f.base
-  if (b?.kind === 'genre') return byGenre(b.slug, f.type ?? undefined, page)
-  if (b?.kind === 'country') return byCountry(b.slug, f.type ?? undefined, page)
-  if (b?.kind === 'list') return list(b.slug, page)
-  return list(f.type === 'single' ? 'phim-le' : 'phim-bo', page)
+  if (b?.kind === 'genre') return byGenre(b.slug, f.type ?? undefined, page, size)
+  if (b?.kind === 'country') return byCountry(b.slug, f.type ?? undefined, page, size)
+  // danh-sach/* không nhận limit: ghép từ các trang 20 phim, cache từng trang API để đổi cỡ trang không gọi lại.
+  const slug = b?.kind === 'list' ? b.slug : f.type === 'single' ? 'phim-le' : 'phim-bo'
+  return listPaged((p) => qc.ensureQueryData({ queryKey: ['list', slug, p], queryFn: () => list(slug, p), staleTime: 5 * 60_000 }), page, size)
 }
 
 export default function Search() {
@@ -123,7 +131,6 @@ export default function Search() {
     return () => clearTimeout(id)
   }, [panel])
   const [tab, setTab] = useState<Tab>('genre')
-  const scroller = useRef<HTMLDivElement>(null)
   const spKey = sp.toString()
   // Giữ nguyên ô đang gõ nếu chỉ khác khoảng trắng đầu/cuối (URL luôn lưu từ khoá đã trim), tránh nuốt dấu cách giữa lúc gõ.
   useEffect(() => setDraft((d) => { const f = fromParams(sp); return d.q.trim() === f.q ? { ...f, q: d.q } : f }), [spKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,9 +147,19 @@ export default function Search() {
   const hasApplied = !!(kw || applied.base || applied.type)
   const clientType = !!applied.type && (!!kw || applied.base?.kind === 'list')
 
+  const qc = useQueryClient()
+  const [pref, setPref] = useState(readSize)
+  const mobile = useSyncExternalStore(subMobile, () => !!mq?.matches)
+  // Mobile chỉ có tới 20; lưu lựa chọn gốc để quay lại desktop vẫn giữ.
+  const size = mobile ? Math.min(pref, MOBILE_MAX) : pref
+  const setSize = (n: number) => {
+    setPref(n); localStorage.setItem(SIZE_KEY, String(n))
+    setSp(toParams(applied)) // về trang 1
+  }
+
   const results = useQuery({
-    queryKey: ['results', applied, page],
-    queryFn: () => fetchResults(applied, page),
+    queryKey: ['results', applied, page, size],
+    queryFn: () => fetchResults(applied, page, size, qc),
     enabled: hasApplied,
     placeholderData: (prev) => prev,
   })
@@ -159,8 +176,7 @@ export default function Search() {
   }
   const goPage = (p: number) => {
     setSp(toParams(applied, p))
-    scroller.current?.scrollTo({ top: 0 })
-    window.scrollTo({ top: 0 }) // mobile: cả trang cuộn
+    window.scrollTo({ top: 0 })
   }
   // Áp dụng ngay khi bỏ một chip / đổi loại phim ở hàng đã áp dụng.
   const setApplied = (n: Partial<Filters>) => setSp(toParams({ ...applied, ...n }))
@@ -181,8 +197,18 @@ export default function Search() {
   const empty = results.data && items.length === 0
   // Đưa phân trang lên Header (thanh nổi ở desktop, nằm trong thanh nav ở mobile).
   useEffect(() => {
-    setPager(pg && pg.totalPages > 1 && !empty ? { page, total: pg.totalPages, count: items.length, all: clientType ? items.length : pg.totalItems, go: goPage } : null)
-  }, [pg?.totalPages, pg?.totalItems, page, items.length, empty, spKey]) // eslint-disable-line react-hooks/exhaustive-deps
+    // Chỉ cho chọn tới cỡ đầu tiên chứa hết kết quả (hơn nữa chỉ tốn thêm lần gọi API mà không đổi gì); vẫn hiện khi chỉ có 1 trang để đổi cỡ lại được.
+    const totalItems = pg?.totalItems ?? 0
+    const sizes: { n: number; pages: number }[] = []
+    for (const n of SIZES) {
+      if (mobile && n > MOBILE_MAX) break
+      sizes.push({ n, pages: Math.ceil(totalItems / n) })
+      if (n >= totalItems) break
+    }
+    setPager(pg && totalItems > SIZES[0] && !empty
+      ? { page, total: Math.max(pg.totalPages, 1), count: items.length, all: clientType ? items.length : totalItems, go: goPage, size, sizes, setSize }
+      : null)
+  }, [pg?.totalPages, pg?.totalItems, page, items.length, empty, spKey, size, mobile]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setPager(null), [])
   const focusInput = () => [...document.querySelectorAll<HTMLInputElement>('.sb-input')].find((i) => i.offsetParent)?.focus()
 
@@ -213,7 +239,7 @@ export default function Search() {
   )
 
   return (
-    <div className="fit-page">
+    <div className="search-page">
       <Header center={headerSearch} />
       <section className="search-top">
         <div className="search-bar-m">{field}{filterBtn}</div>
@@ -266,8 +292,8 @@ export default function Search() {
         )}
       </section>
 
-      {/* Chỉ vùng này cuộn: tiêu đề, ô tìm và "tìm gần đây" đứng yên. */}
-      <div className="search-scroll scroll-y" ref={scroller}>
+      {/* Cả trang cuộn; header kính dính ở trên nên phim trượt xuống dưới nó. */}
+      <div className="search-scroll">
         {hasApplied ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <div className="section-head">

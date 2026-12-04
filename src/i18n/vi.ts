@@ -70,6 +70,8 @@ export const vi = {
   miniOpen: 'Mở lại khung xem lớn',
   pageN: 'Trang {n}',
   pagerTitle: '{n} phim trên trang này / {total} kết quả',
+  pageSizeLabel: 'Phim mỗi trang',
+  nPages: '{n} trang',
   backToWatch: 'Quay lại phim đang xem',
   typeLabel: 'Loại phim',
   miniResize: 'Đổi cỡ khung xem',

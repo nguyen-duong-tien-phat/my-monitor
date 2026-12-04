@@ -10,13 +10,15 @@ interface Pill { x: number; w: number; on: boolean }
 /** Mỗi trang tự render một Header mới, nên nhớ vị trí viên thuốc ở đây để nó trượt từ chỗ cũ sang chỗ mới. */
 let last: Pill = { x: 0, w: 0, on: false }
 
-/** Dãy số trang rút gọn: 1 2 3 … N / 1 … c … N / 1 … N-2 N-1 N */
+/** Dãy số trang rút gọn, luôn tối đa 7 ô: 1 2 3 4 5 … N / 1 … c-1 c c+1 … N / 1 … N-4 … N */
 function pageSeq(cur: number, total: number): (number | '…')[] {
-  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1)
-  if (cur <= 3) return [1, 2, 3, '…', total]
-  if (cur >= total - 2) return [1, '…', total - 2, total - 1, total]
-  return [1, '…', cur, '…', total]
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  if (cur <= 4) return [1, 2, 3, 4, 5, '…', total]
+  if (cur >= total - 3) return [1, '…', total - 4, total - 3, total - 2, total - 1, total]
+  return [1, '…', cur - 1, cur, cur + 1, '…', total]
 }
+
+const ChevronUp = () => <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
 
 function PagerBar() {
   const p = usePager()
@@ -26,12 +28,23 @@ function PagerBar() {
   return (
     <nav className="pager-bar" aria-label={t('pageOf', { p: cur, n: total })}>
       <button type="button" className="pb-arrow" disabled={cur <= 1} onClick={() => p.go(cur - 1)} aria-label={t('prevPage')}><PrevIcon size={20} /></button>
-      <div className="pb-nums">
+      <div className="pb-mid"><div className="pb-nums">
         {pageSeq(cur, total).map((n, i) => n === '…'
           ? <span key={`e${i}`} className="pb-dots" aria-hidden="true">…</span>
           : <button key={n} type="button" className={`pb-num${n === cur ? ' cur' : ''}`} aria-current={n === cur ? 'page' : undefined} aria-label={t('pageN', { n })} onClick={() => p.go(n)}>{n}</button>)}
       </div>
-      <span className="pb-size" title={t('pagerTitle', { n: p.count, total: p.all })}><b>{p.count}</b> / {p.all}</span>
+      <details className="pb-size" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false }}>
+        <summary aria-label={t('pageSizeLabel')} title={t('pagerTitle', { n: p.count, total: p.all })}><span><b>{p.count}</b> / {p.all}</span><ChevronUp /></summary>
+        <div className="pb-menu" role="listbox" aria-label={t('pageSizeLabel')}>
+          <div className="pb-menu-h">{t('pageSizeLabel')}</div>
+          {p.sizes.map((o) => (
+            <button key={o.n} type="button" role="option" aria-selected={o.n === p.size} className={o.n === p.size ? 'on' : ''}
+              onClick={(e) => { e.currentTarget.closest('details')!.open = false; if (o.n !== p.size) p.setSize(o.n) }}>
+              {o.n}<span>{t('nPages', { n: o.pages })}</span>
+            </button>
+          ))}
+        </div>
+      </details></div>
       <button type="button" className="pb-arrow" disabled={cur >= total} onClick={() => p.go(cur + 1)} aria-label={t('nextPage')}><NextIcon size={20} /></button>
     </nav>
   )
@@ -44,12 +57,21 @@ export default function Header({ center }: { center?: ReactNode }) {
   const { playing } = usePlayer()
   const nav = useRef<HTMLElement>(null)
   const [pill, setPill] = useState<Pill>(last)
-  useLayoutEffect(() => {
+  const measure = () => {
     const a = nav.current?.querySelector<HTMLElement>('.navlink.active')
     last = a ? { x: a.offsetLeft, w: a.offsetWidth, on: true } : { ...last, on: false }
-    void nav.current?.offsetWidth // chốt style cũ trước khi đổi để transition chạy
     setPill(last)
+  }
+  useLayoutEffect(() => {
+    void nav.current?.offsetWidth // chốt style cũ trước khi đổi để transition chạy
+    measure()
   }, [pathname])
+  // Đổi cỡ màn (desktop ⇄ mobile) làm đổi kích thước nút nav, đo lại để viên thuốc không bị lệch.
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(measure)
+    ro.observe(nav.current!)
+    return () => ro.disconnect()
+  }, [])
   const links = [
     { to: '/', end: true, icon: <HomeIcon />, label: t('navHome') },
     { to: '/tim-kiem', end: false, icon: <SearchIcon />, label: t('navSearch') },
