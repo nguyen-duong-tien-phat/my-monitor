@@ -40,7 +40,7 @@ export default function PlayerHost() {
   const { playing, mini, rect, miniW, anim } = usePlayer()
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight })
   const { history } = useLibrary()
-  const { t, lang } = useT()
+  const { t } = useT()
   const drag = useRef<{ x: number; y: number; w: number } | null>(null)
   // Tracker nằm ở đây để vẫn đếm giờ khi khung đã thu nhỏ.
   useWatchTracker(playing?.track ?? null)
@@ -57,7 +57,7 @@ export default function PlayerHost() {
   if (!playing) return null
 
   const { entry, ep, durationSec } = playing.track
-  const title = titles(entry, lang).main
+  const title = titles(entry).main
   const h = history.find((x) => x.slug === entry.slug && x.ep === ep.slug)
   const sec = h?.watchedSec ?? 0
   const pct = durationSec ? Math.min(100, (sec / durationSec) * 100) : 0

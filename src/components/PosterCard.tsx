@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { titles, useT } from '../i18n'
+import { titles } from '../i18n'
 import { CloseIcon } from './Icons'
 
 interface Props {
@@ -18,8 +18,7 @@ interface Props {
 }
 
 export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, onRemove, removeLabel }: Props) {
-  const { lang } = useT()
-  const title = titles({ name, origin }, lang)
+  const title = titles({ name, origin })
   return (
     <div className="card">
       <Link to={to}>

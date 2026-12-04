@@ -4,7 +4,6 @@ export const vi = {
   navHome: 'Trang chủ',
   navSearch: 'Tìm phim',
   navMine: 'Của tôi',
-  langAria: 'Chuyển sang tiếng Anh',
 
   loading: 'Đang tải…',
   error: 'Không tải được dữ liệu.',
@@ -30,7 +29,7 @@ export const vi = {
 
   searchLabel: 'Tìm kiếm',
   searchPlaceholder: 'Gõ tên phim, có dấu…',
-  searchReplaces: 'Gõ từ khoá để thay “{x}”',
+  searchReplaces: 'Gõ để thay “{x}”',
   filters: 'Bộ lọc',
   openFilters: 'Mở bộ lọc',
   find: 'Tìm',
@@ -70,6 +69,8 @@ export const vi = {
   miniOpen: 'Mở lại khung xem lớn',
   pageN: 'Trang {n}',
   pagerTitle: '{n} phim trên trang này / {total} kết quả',
+  jumpTo: 'Đi tới trang',
+  jumpGo: 'Đi',
   pageSizeLabel: 'Phim mỗi trang',
   nPages: '{n} trang',
   yearLabel: 'Năm phát hành',

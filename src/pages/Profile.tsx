@@ -7,7 +7,7 @@ import { formatClock, kindKey, relativeDay, titles, useT } from '../i18n'
 import { clearDone, clearHistory, removeHistory, removeSaved, unwatched, useLibrary, type Hist } from '../store/library'
 
 export default function Profile() {
-  const { t, lang } = useT()
+  const { t } = useT()
   const lib = useLibrary()
   const { history } = lib
   const saved = unwatched(lib)
@@ -47,7 +47,7 @@ export default function Profile() {
                 {saved.map((m) => (
                   <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin}
                     sub={t(kindKey(m.type))} onRemove={() => removeSaved(m.slug)}
-                    removeLabel={t('removeFromList', { name: titles(m, lang).main })} />
+                    removeLabel={t('removeFromList', { name: titles(m).main })} />
                 ))}
               </div>
             ) : (
@@ -70,7 +70,7 @@ export default function Profile() {
             {history.length ? (
               <div className="rows scroll-y">
                 {history.map((h) => {
-                  const title = titles(h, lang).main
+                  const title = titles(h).main
                   const pct = h.done ? 100 : h.durationSec ? Math.min(100, (h.watchedSec / h.durationSec) * 100) : 0
                   return (
                     <div className="row-wrap" key={h.slug}>
@@ -82,7 +82,7 @@ export default function Profile() {
                           <div className="thin"><i style={{ width: `${pct}%`, background: h.done ? '#6e6a7c' : 'var(--gold)' }} /></div>
                         </div>
                         <div className="side">
-                          <span>{relativeDay(h.updatedAt, lang)}</span>
+                          <span>{relativeDay(h.updatedAt)}</span>
                           <b style={{ font: '600 12px var(--body)', color: h.done ? '#8e8a9c' : 'var(--gold)' }}>{h.done ? t('tagDone') : t('tagContinue')}</b>
                         </div>
                       </Link>

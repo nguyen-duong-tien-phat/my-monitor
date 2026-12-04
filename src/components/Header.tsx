@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useT } from '../i18n'
 import { HomeIcon, NextIcon, PlayIcon, PrevIcon, SearchIcon, UserIcon } from './Icons'
@@ -55,40 +56,89 @@ function PagerBar() {
   const dirRef = useRef(0)
   if (prev.current !== cur) { dirRef.current = cur > prev.current ? 1 : -1; prev.current = cur }
   const dir = dirRef.current
-  // Đóng menu cỡ trang khi bấm ra ngoài / Esc (không dùng onBlur: Safari không focus nút khi bấm nên menu đóng trước khi nhận click).
-  useEffect(() => {
-    const close = (e: Event) => {
-      const d = document.querySelector<HTMLDetailsElement>('.pb-size[open]')
-      if (d && !(e.target instanceof Node && d.contains(e.target))) d.open = false
+  // Đổi trang: chỉ các số còn lại trượt (FLIP) sang vị trí mới, số mới trượt vào theo hướng đi; số nào đứng yên thì đứng yên.
+  const numsRef = useRef<HTMLDivElement>(null)
+  const rects = useRef(new Map<string, number>())
+  const lastCur = useRef(cur)
+  useLayoutEffect(() => {
+    const el = numsRef.current
+    if (!el) { rects.current = new Map(); return }
+    // Chỉ chạy khi đổi trang; render lại vì lý do khác (tải xong, đổi số đếm) chỉ cập nhật vị trí, không animation
+    const changed = lastCur.current !== cur
+    lastCur.current = cur
+    const animate = changed && !matchMedia('(prefers-reduced-motion: reduce)').matches && rects.current.size > 0
+    const next = new Map<string, number>()
+    for (const c of Array.from(el.children) as HTMLElement[]) {
+      const k = c.dataset.k!, x = c.getBoundingClientRect().left, old = rects.current.get(k)
+      next.set(k, x)
+      if (!animate) continue
+      const opts = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' }
+      if (old === undefined) c.animate([{ opacity: 0, transform: `translateX(${dir * 16}px)` }, { opacity: 1, transform: 'none' }], opts)
+      else if (Math.abs(old - x) > 0.5) c.animate([{ transform: `translateX(${old - x}px)` }, { transform: 'none' }], opts)
     }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(e) }
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc) }
-  }, [])
+    rects.current = next
+  })
+  // Menu cỡ trang: render qua portal ra body để kính thấy được trang phía sau (thanh phân trang là backdrop root nên menu con trong đó không blur được).
+  const [menu, setMenu] = useState(false)
+  const menuAppear = useAppear(menu, 260)
+  const [anchor, setAnchor] = useState({ left: 0, bottom: 0, ox: 0 })
+  const MENU_W = 188
+  const openMenu = (btn: HTMLElement) => {
+    const r = btn.getBoundingClientRect()
+    const left = Math.min(Math.max(8, r.right - MENU_W), innerWidth - MENU_W - 8)
+    setAnchor({ left, bottom: innerHeight - r.top + 12, ox: r.left + r.width / 2 - left })
+    setMenu(true)
+  }
+  // Đóng khi bấm ra ngoài / Esc / cuộn trang (không dùng onBlur: Safari không focus nút khi bấm).
+  useEffect(() => {
+    if (!menu) return
+    const down = (e: PointerEvent) => { if (!(e.target as Element).closest('.pb-menu, .pb-sizebtn')) setMenu(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false) }
+    const close = () => setMenu(false)
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    addEventListener('resize', close)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); removeEventListener('resize', close) }
+  }, [menu])
+  useEffect(() => { if (!live) setMenu(false) }, [live])
   if (!p || !mounted) return null
   const { total } = p
   return (
     <div className={`pager-wrap${shown ? ' open' : ''}${settled ? ' settled' : ''}`}>
     <nav className="pager-bar" aria-label={t('pageOf', { p: cur, n: total })}>
       <button type="button" className="pb-arrow" disabled={cur <= 1} onClick={() => p.go(cur - 1)} aria-label={t('prevPage')}><PrevIcon size={20} /></button>
-      <div className="pb-mid"><div key={cur} className={`pb-nums${dir ? (dir > 0 ? ' to-next' : ' to-prev') : ''}`}>
+      <div className="pb-mid"><div className="pb-nums" ref={numsRef}>
         {pageSeq(cur, total).map((n, i) => n === '…'
-          ? <span key={`e${i}`} className="pb-dots" aria-hidden="true">…</span>
-          : <button key={n} type="button" className={`pb-num${n === cur ? ' cur' : ''}`} aria-current={n === cur ? 'page' : undefined} aria-label={t('pageN', { n })} onClick={() => p.go(n)}>{n}</button>)}
+          ? <span key={`e${i}`} data-k={`e${i}`} className="pb-dots" aria-hidden="true">…</span>
+          : <button key={n} data-k={`n${n}`} type="button" className={`pb-num${n === cur ? ' cur' : ''}`} aria-current={n === cur ? 'page' : undefined} aria-label={t('pageN', { n })} onClick={() => p.go(n)}>{n}</button>)}
       </div>
-      <details className="pb-size">
-        <summary aria-label={t('pageSizeLabel')} title={t('pagerTitle', { n: p.count, total: p.all })}><span><b>{p.count}</b> / {p.all}</span><ChevronUp /></summary>
-        <div className="pb-menu" role="listbox" aria-label={t('pageSizeLabel')}>
-          <div className="pb-menu-h">{t('pageSizeLabel')}</div>
-          {p.sizes.map((o) => (
-            <button key={o.n} type="button" role="option" aria-selected={o.n === p.size} className={o.n === p.size ? 'on' : ''}
-              onClick={(e) => { e.currentTarget.closest('details')!.open = false; if (o.n !== p.size) p.setSize(o.n) }}>
-              {o.n}<span>{t('nPages', { n: o.pages })}</span>
-            </button>
-          ))}
-        </div>
-      </details></div>
+      <div className="pb-size">
+        <button type="button" className="pb-sizebtn" aria-expanded={menu} aria-haspopup="listbox" aria-label={t('pageSizeLabel')} title={t('pagerTitle', { n: p.count, total: p.all })}
+          onClick={(e) => (menu ? setMenu(false) : openMenu(e.currentTarget))}><span><b>{p.count}</b> / {p.all}</span><ChevronUp /></button>
+        {menuAppear.mounted && createPortal(
+          <div className={`pb-menu${menu ? '' : ' out'}`} role="listbox" aria-label={t('pageSizeLabel')}
+            style={{ left: anchor.left, bottom: anchor.bottom, width: MENU_W, transformOrigin: `${anchor.ox}px 100%` }}>
+            <form className="pb-jump" onSubmit={(e) => {
+              e.preventDefault()
+              const v = +(new FormData(e.currentTarget).get('page') ?? 0)
+              if (v >= 1) { setMenu(false); p.go(Math.min(v, total)) }
+            }}>
+              <div className="pb-menu-h">{t('jumpTo')}</div>
+              <div className="pb-jump-row">
+                <input name="page" inputMode="numeric" pattern="[0-9]*" maxLength={String(total).length} placeholder={`1–${total}`} aria-label={t('jumpTo')} autoComplete="off"
+                  onChange={(e) => { e.target.value = e.target.value.replace(/\D/g, '') }} />
+                <button type="submit" aria-label={t('jumpGo')}><NextIcon size={16} /></button>
+              </div>
+            </form>
+            <div className="pb-menu-h">{t('pageSizeLabel')}</div>
+            {p.sizes.map((o) => (
+              <button key={o.n} type="button" role="option" aria-selected={o.n === p.size} className={o.n === p.size ? 'on' : ''}
+                onClick={() => { setMenu(false); if (o.n !== p.size) p.setSize(o.n) }}>
+                {o.n}<span>{t('nPages', { n: o.pages })}</span>
+              </button>
+            ))}
+          </div>, document.body)}
+      </div></div>
       <button type="button" className="pb-arrow" disabled={cur >= total} onClick={() => p.go(cur + 1)} aria-label={t('nextPage')}><NextIcon size={20} /></button>
     </nav>
     </div>
@@ -97,7 +147,7 @@ function PagerBar() {
 
 /** `center`: nội dung chèn giữa logo và nav (ô tìm kiếm của trang Tìm phim, chỉ hiện ở desktop). `sub`: hàng cố định dưới thanh header (chip bộ lọc + số kết quả, chỉ desktop). */
 export default function Header({ center, sub }: { center?: ReactNode; sub?: ReactNode }) {
-  const { t, lang, setLang } = useT()
+  const { t } = useT()
   const { pathname } = useLocation()
   // Kính chỉ hiện khi đã cuộn (có nội dung trôi dưới header); ở đầu trang chỉ có nền thì để trong suốt cho khỏi trông đục.
   const [stuck, setStuck] = useState(false)
@@ -130,11 +180,15 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
     { to: '/tim-kiem', end: false, icon: <SearchIcon />, label: t('navSearch') },
     { to: '/cua-toi', end: false, icon: <UserIcon />, label: t('navMine') },
   ]
-  const pagerOn = !!usePager()
+  const pg = usePager()
+  const pagerOn = !!pg
+  // Độ rộng thanh mobile theo số nút trang thật (2 mũi tên + các số + đệm); giữ lại giá trị cũ lúc thanh phân trang đang thu vào
+  const slots = useRef(1)
+  if (pg) slots.current = pageSeq(pg.page, pg.total).length
+  const pw = slots.current * 32 + 2 * 30 + 24
   const back = useAppear(!!playing && !pathname.startsWith('/phim/'))
   const backTo = useRef('')
   if (playing) backTo.current = playing.to
-  const other = lang === 'vi' ? 'en' : 'vi'
   return (
     <header className={`header${stuck ? ' stuck' : ''}`}>
       <div className="header-main">
@@ -146,7 +200,7 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
         {!center && <span className="logo-text">{t('appName')}</span>}
       </Link>
       {center && <div className="header-center">{center}</div>}
-      <div className={`header-right${pagerOn ? ' has-pager' : ''}${back.shown ? ' has-back' : ''}`}>
+      <div className={`header-right${pagerOn ? ' has-pager' : ''}${back.shown ? ' has-back' : ''}`} style={{ ['--pw' as string]: `${pw}px` }}>
         <PagerBar />
         <div className="hr-row">
         <nav className="mainnav" aria-label={t('mainNav')} ref={nav}>
@@ -162,9 +216,6 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
             <Link to={backTo.current} onClick={expand} className={`navlink back${back.shown ? ' in' : ''}`} aria-label={t('backToWatch')} title={t('backToWatch')} tabIndex={back.shown ? 0 : -1}><PlayIcon /></Link>
           )}
         </nav>
-        <div className="lang">
-          <button type="button" onClick={() => setLang(other)} aria-label={t('langAria')} title={t('langAria')}>{other.toUpperCase()}</button>
-        </div>
         </div>
       </div>
       </div>

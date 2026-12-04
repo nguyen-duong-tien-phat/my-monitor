@@ -8,7 +8,7 @@ import { list } from '../api/movies'
 import { unwatched, useLibrary } from '../store/library'
 
 export default function Home() {
-  const { t, lang } = useT()
+  const { t } = useT()
   const lib = useLibrary()
   const saved = unwatched(lib)
   // Hero: tối đa 3 phim đang coi dở, thiếu thì bù bằng phim mới cập nhật. Thanh dưới tiêu đề chạy 6s rồi chuyển slide (xem .dots b);
@@ -21,7 +21,7 @@ export default function Home() {
       key: r.slug,
       to: `/phim/${r.slug}/${r.ep}`,
       backdrop: r.backdrop,
-      ...titles(r, lang),
+      ...titles(r),
       label: r.type === 'series' ? t('heroResume', { ep: r.epName }) : t('heroResumeSingle'),
       cta: r.type === 'series' ? t('resumeEp', { ep: r.epName }) : t('resumeMovie'),
       progress: { sec: r.watchedSec, total: r.durationSec } as { sec: number; total: number } | null,
@@ -30,7 +30,7 @@ export default function Home() {
       key: m.slug,
       to: `/phim/${m.slug}`,
       backdrop: typeof m.poster_url === 'string' && m.poster_url ? m.poster_url : m.thumb_url, // API đôi khi trả {} cho poster_url
-      ...titles(m, lang),
+      ...titles(m),
       label: t('heroNew'),
       cta: t('watchNow'),
       progress: null as { sec: number; total: number } | null,
@@ -92,7 +92,7 @@ export default function Home() {
             <div className="later-strip">
               {strip.movies.map((m) => (
                 <Link key={m.slug} to={`/phim/${m.slug}`}>
-                  <img src={m.thumb} alt={titles(m, lang).main} loading="lazy" />
+                  <img src={m.thumb} alt={titles(m).main} loading="lazy" />
                 </Link>
               ))}
             </div>

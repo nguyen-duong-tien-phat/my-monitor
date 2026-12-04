@@ -14,7 +14,7 @@ const MAX_CAST = 5
 
 export default function Watch() {
   const { slug = '', tap } = useParams()
-  const { t, lang } = useT()
+  const { t } = useT()
   const nav = useNavigate()
   const { saved, history } = useLibrary()
   const q = useQuery({ queryKey: ['movie', slug], queryFn: () => detail(slug) })
@@ -50,7 +50,7 @@ export default function Watch() {
     })
   }, [movie, cur?.link_embed, cur?.slug, cur?.name, total, dur, isLast]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const title = movie ? titles(movie, lang) : null
+  const title = movie ? titles(movie) : null
   useEffect(() => { if (title) document.title = `${title.main} · ${t('appName')}` }, [title?.main, t])
 
   const go = (i: number) => nav(`/phim/${slug}/${eps[i].slug}`)
