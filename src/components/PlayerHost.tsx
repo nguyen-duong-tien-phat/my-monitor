@@ -49,6 +49,11 @@ export default function PlayerHost() {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  const docked = !!playing && mini
+  useEffect(() => {
+    document.documentElement.classList.toggle('mini-on', docked)
+    return () => document.documentElement.classList.remove('mini-on')
+  }, [docked])
   if (!playing) return null
 
   const { entry, ep, durationSec } = playing.track
@@ -59,7 +64,8 @@ export default function PlayerHost() {
   // Cả hai chế độ đều đặt bằng left/top/width/height (px) để CSS transition nội suy được giữa khung lớn và khung nhỏ.
   const cw = Math.min(miniW, vp.w - 32)
   const ch = Math.round((cw * 9) / 16)
-  const corner = { left: vp.w - 24 - cw, top: vp.h - 24 - ch, width: cw, height: ch }
+  // Mobile (≤640px): khung nhỏ là ô 72×40 nằm trong thẻ .mini-card (xem styles.css), phía trên thanh tab.
+  const corner = vp.w <= 640 ? { left: 21, top: vp.h - 127, width: 72, height: 40 } : { left: vp.w - 24 - cw, top: vp.h - 24 - ch, width: cw, height: ch }
   const style = mini ? corner
     : rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
     : anim ? corner : { ...corner, visibility: 'hidden' as const }
@@ -78,7 +84,9 @@ export default function PlayerHost() {
     if (dir) { e.preventDefault(); setMiniW(miniW + dir * 40, true) }
   }
 
+  const sub = `${entry.type === 'series' ? `${t('episodeN', { n: ep.name })} · ` : ''}~${formatClock(sec)}${durationSec ? ` / ${formatClock(durationSec)}` : ''}`
   return (
+    <>
     <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}`} style={style}>
       <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
         allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
@@ -87,7 +95,7 @@ export default function PlayerHost() {
           <div className="mini-ctl mini-top">
             <div className="mini-info">
               <b>{title}</b>
-              <span>{entry.type === 'series' ? `${t('episodeN', { n: ep.name })} · ` : ''}~{formatClock(sec)}{durationSec ? ` / ${formatClock(durationSec)}` : ''}</span>
+              <span>{sub}</span>
             </div>
             <Link to={playing.to} onClick={expand} className="mini-btn" aria-label={t('miniOpen')} title={t('miniOpen')}><ExpandIcon size={14} /></Link>
             <button type="button" className="mini-btn" onClick={closePlayer} aria-label={t('close')} title={t('close')}><CloseIcon size={12} /></button>
@@ -98,5 +106,14 @@ export default function PlayerHost() {
         </>
       )}
     </div>
+    {mini && (
+      <div className="mini-card">
+        <Link to={playing.to} onClick={expand} className="mc-thumb" aria-label={t('miniOpen')}><span className="mc-bar"><i style={{ width: `${pct}%` }} /></span></Link>
+        <Link to={playing.to} onClick={expand} className="mc-text"><b>{title}</b><span>{sub}</span></Link>
+        <Link to={playing.to} onClick={expand} className="mc-btn" aria-label={t('miniOpen')} title={t('miniOpen')}><ExpandIcon size={18} /></Link>
+        <button type="button" className="mc-btn" onClick={closePlayer} aria-label={t('close')} title={t('close')}><CloseIcon size={16} /></button>
+      </div>
+    )}
+    </>
   )
 }

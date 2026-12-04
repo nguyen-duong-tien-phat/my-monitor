@@ -11,31 +11,35 @@ export default function Home() {
   const { t, lang } = useT()
   const lib = useLibrary()
   const saved = unwatched(lib)
-  // Tối đa 3 phim đang coi dở, chuyển qua lại bằng dấu gạch dưới tiêu đề.
+  // Hero: tối đa 3 phim đang coi dở, thiếu thì bù bằng phim mới cập nhật. Thanh dưới tiêu đề chạy 6s rồi chuyển slide (xem .dots b);
+  // rê chuột vào thì animation tạm dừng, giảm chuyển động thì không tự chuyển.
   const resumes = lib.history.filter((h) => !h.done).slice(0, 3)
-  const [pick, setPick] = useState(0)
-  const resume = resumes[Math.min(pick, resumes.length - 1)]
   const latest = useQuery({ queryKey: ['list', 'phim-moi-cap-nhat', 1], queryFn: () => list('phim-moi-cap-nhat') })
   const items = latest.data?.items ?? []
-
-  // Hero: phim đang coi dở, không có thì phim mới cập nhật nhất.
-  const hero = resume
-    ? {
-        to: `/phim/${resume.slug}/${resume.ep}`,
-        backdrop: resume.backdrop,
-        ...titles(resume, lang),
-        label: resume.type === 'series' ? t('heroResume', { ep: resume.epName }) : t('heroResumeSingle'),
-        cta: resume.type === 'series' ? t('resumeEp', { ep: resume.epName }) : t('resumeMovie'),
-        progress: { sec: resume.watchedSec, total: resume.durationSec },
-      }
-    : items[0] && {
-        to: `/phim/${items[0].slug}`,
-        backdrop: items[0].poster_url,
-        ...titles(items[0], lang),
-        label: t('heroNew'),
-        cta: t('watchNow'),
-        progress: null,
-      }
+  const slides = [
+    ...resumes.map((r) => ({
+      key: r.slug,
+      to: `/phim/${r.slug}/${r.ep}`,
+      backdrop: r.backdrop,
+      ...titles(r, lang),
+      label: r.type === 'series' ? t('heroResume', { ep: r.epName }) : t('heroResumeSingle'),
+      cta: r.type === 'series' ? t('resumeEp', { ep: r.epName }) : t('resumeMovie'),
+      progress: { sec: r.watchedSec, total: r.durationSec } as { sec: number; total: number } | null,
+    })),
+    ...items.filter((m) => !resumes.some((r) => r.slug === m.slug)).slice(0, Math.max(0, 3 - resumes.length)).map((m) => ({
+      key: m.slug,
+      to: `/phim/${m.slug}`,
+      backdrop: typeof m.poster_url === 'string' && m.poster_url ? m.poster_url : m.thumb_url, // API đôi khi trả {} cho poster_url
+      ...titles(m, lang),
+      label: t('heroNew'),
+      cta: t('watchNow'),
+      progress: null as { sec: number; total: number } | null,
+    })),
+  ]
+  const [pick, setPick] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const n = slides.length
+  const hero = slides[pick % Math.max(n, 1)]
 
   const strip = saved.length
     ? { title: t('watchLater'), more: '/cua-toi', movies: saved.slice(0, 4).map((m) => ({ ...m, thumb: m.thumb })) }
@@ -43,12 +47,12 @@ export default function Home() {
 
   return (
     <div className="hero">
-      {hero && <img className="hero-bg" src={hero.backdrop} alt="" />}
+      {hero && <img key={hero.key} className="hero-bg" src={hero.backdrop} alt="" />}
       <div className="hero-shade" />
       <Header />
       <main className="hero-main">
         {hero ? (
-          <section style={{ maxWidth: 680 }}>
+          <section style={{ maxWidth: 680 }} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
             <span className="eyebrow">{hero.label}</span>
             <h1 className="hero-title">{hero.main}</h1>
             <div className="hero-play">
@@ -64,11 +68,13 @@ export default function Home() {
                 )}
               </div>
             </div>
-            {resumes.length > 1 && (
-              <div className="dots" role="tablist">
-                {resumes.map((r, k) => (
-                  <button key={r.slug} type="button" role="tab" className={k === pick ? 'on' : ''} aria-selected={k === pick}
-                    aria-label={titles(r, lang).main} onClick={() => setPick(k)}><i /></button>
+            {n > 1 && (
+              <div className={`dots${paused ? ' paused' : ''}`} role="tablist">
+                {slides.map((sl, k) => (
+                  <button key={sl.key} type="button" role="tab" className={k === pick % n ? 'on' : ''} aria-selected={k === pick % n}
+                    aria-label={sl.main} onClick={() => setPick(k)}>
+                    <i>{k === pick % n && <b onAnimationEnd={() => setPick((p) => (p + 1) % n)} />}</i>
+                  </button>
                 ))}
               </div>
             )}

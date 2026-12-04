@@ -4,10 +4,11 @@ import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
 import { QueryState } from '../components/State'
-import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, SearchIcon, TagIcon, TrashIcon } from '../components/Icons'
+import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, SearchIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
 import { LISTS, byCountry, byGenre, countries, genres, itemType, list, search, type MovieType, type Page } from '../api/movies'
-import { addRecent, clearRecent, removeRecent, unwatched, useLibrary, type Recent } from '../store/library'
+import { unwatched, useLibrary, type Recent } from '../store/library'
+import { setPager } from '../store/pager'
 
 type Base = NonNullable<Recent['base']>
 type Tab = Base['kind']
@@ -30,9 +31,6 @@ const toParams = (f: Filters, page = 1) => {
   if (page > 1) p.set('p', String(page))
   return p
 }
-const recentTo = (r: Recent) =>
-  `/tim-kiem?${toParams({ q: r.keyword ?? '', base: r.base ?? null, type: r.type ?? null })}`
-
 /** Nhãn hiển thị của bộ lọc nền; "danh sách" lưu slug nên dịch theo ngôn ngữ hiện tại. */
 const baseLabel = (b: Base, t: T) => (b.kind === 'list' ? t(LISTS.find((l) => l.slug === b.slug)?.label ?? 'listUpdated') : b.label)
 
@@ -78,23 +76,6 @@ function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Part
   )
 }
 
-/** Trang số rút gọn: 1 … p-1 p p+1 … cuối */
-function Pager({ page, total, go, t }: { page: number; total: number; go: (p: number) => void; t: T }) {
-  const nums = [...new Set([1, page - 1, page, page + 1, total].filter((n) => n >= 1 && n <= total))].sort((a, b) => a - b)
-  return (
-    <nav className="pager" aria-label={t('pageOf', { p: page, n: total })}>
-      <button type="button" className="pg wide" disabled={page <= 1} onClick={() => go(page - 1)}>{t('prevPage')}</button>
-      {nums.map((n, i) => (
-        <span key={n} style={{ display: 'contents' }}>
-          {i > 0 && n - nums[i - 1] > 1 && <span className="muted" aria-hidden="true">…</span>}
-          <button type="button" className={`pg${n === page ? ' cur' : ''}`} aria-current={n === page ? 'page' : undefined} onClick={() => go(n)}>{n}</button>
-        </span>
-      ))}
-      <button type="button" className="pg wide" disabled={page >= total} onClick={() => go(page + 1)}>{t('nextPage')}</button>
-    </nav>
-  )
-}
-
 /** Hàng phim gợi ý ở trạng thái chưa tìm: lấy trang 1 của một danh sách có sẵn của API. */
 function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: string; t: T }) {
   const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
@@ -128,19 +109,31 @@ function fetchResults(f: Filters, page: number): Promise<Page> {
 
 export default function Search() {
   const { t } = useT()
-  const lib = useLibrary()
-  const { recent } = lib
-  const saved = unwatched(lib)
+  const saved = unwatched(useLibrary())
   const [sp, setSp] = useSearchParams()
   const applied = fromParams(sp)
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
   const [draft, setDraft] = useState<Filters>(applied)
   const [panel, setPanel] = useState(false)
+  // Giữ panel trong DOM thêm 250ms sau khi đóng để chạy animation thoát (khớp .panel.out trong styles.css).
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    if (panel) return setMounted(true)
+    const id = setTimeout(() => setMounted(false), 250)
+    return () => clearTimeout(id)
+  }, [panel])
   const [tab, setTab] = useState<Tab>('genre')
-  const input = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const spKey = sp.toString()
-  useEffect(() => setDraft(fromParams(sp)), [spKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Giữ nguyên ô đang gõ nếu chỉ khác khoảng trắng đầu/cuối (URL luôn lưu từ khoá đã trim), tránh nuốt dấu cách giữa lúc gõ.
+  useEffect(() => setDraft((d) => { const f = fromParams(sp); return d.q.trim() === f.q ? { ...f, q: d.q } : f }), [spKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Tìm khi ngừng gõ 400ms, không cần Enter. Chỉ Enter / nút Tìm / Áp dụng mới ghi vào "Tìm gần đây" (khỏi lưu từng đoạn gõ dở).
+  useEffect(() => {
+    const q = draft.q.trim()
+    if (q === applied.q.trim()) return
+    const id = setTimeout(() => setSp(toParams({ ...applied, q, base: q ? null : applied.base })), 400)
+    return () => clearTimeout(id)
+  }, [draft.q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const patch = (n: Partial<Filters>) => setDraft((d) => ({ ...d, ...n }))
   const kw = applied.q.trim()
@@ -162,12 +155,12 @@ export default function Search() {
 
   const commit = (f: Filters) => {
     setSp(toParams(f))
-    addRecent({ keyword: f.q.trim() || undefined, base: f.base ?? undefined, type: f.type ?? undefined })
     setPanel(false)
   }
   const goPage = (p: number) => {
     setSp(toParams(applied, p))
     scroller.current?.scrollTo({ top: 0 })
+    window.scrollTo({ top: 0 }) // mobile: cả trang cuộn
   }
   // Áp dụng ngay khi bỏ một chip / đổi loại phim ở hàng đã áp dụng.
   const setApplied = (n: Partial<Filters>) => setSp(toParams({ ...applied, ...n }))
@@ -186,29 +179,50 @@ export default function Search() {
   const draftCount = (draft.q.trim() ? 1 : 0) + (draft.base ? 1 : 0) + (draft.type ? 1 : 0)
   const locked = !!draft.base
   const empty = results.data && items.length === 0
+  // Đưa phân trang lên Header (thanh nổi ở desktop, nằm trong thanh nav ở mobile).
+  useEffect(() => {
+    setPager(pg && pg.totalPages > 1 && !empty ? { page, total: pg.totalPages, count: items.length, all: clientType ? items.length : pg.totalItems, go: goPage } : null)
+  }, [pg?.totalPages, pg?.totalItems, page, items.length, empty, spKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setPager(null), [])
+  const focusInput = () => [...document.querySelectorAll<HTMLInputElement>('.sb-input')].find((i) => i.offsetParent)?.focus()
+
+  // Ô tìm + nút bộ lọc dùng ở hai chỗ: header (desktop) và thanh kính phía trên trang (mobile); CSS ẩn bản không dùng.
+  const field = (
+    <form className="sb-form" role="search" onSubmit={(e) => { e.preventDefault(); commit(draft) }}>
+      <input className="sb-input" value={draft.q} onChange={(e) => patch({ q: e.target.value })} disabled={locked} aria-label={t('searchLabel')}
+        placeholder={locked ? t('searchLocked', { x: baseLabel(draft.base!, t) }) : t('searchPlaceholder')} />
+      {(hasApplied || draftCount > 0) && (
+        <button type="button" className="btn round" onClick={clearAll} aria-label={t('clearSearch')} title={t('clearSearch')}><CloseIcon size={18} /></button>
+      )}
+    </form>
+  )
+  const filterBtn = (
+    <button type="button" className="btn filter-btn" onClick={() => setPanel(!panel)} aria-expanded={panel} aria-label={t('openFilters')}>
+      <FilterIcon size={16} /><span className="lbl">{t('filters')}</span>{draftCount > 0 && <span className="badge">{draftCount}</span>}
+    </button>
+  )
+  const headerSearch = (
+    <div className="hc-box">
+      {field}
+      <div className="hc-chips">
+        {draft.base && <Chip kind={draft.base.kind} label={baseLabel(draft.base, t)} />}
+        {draft.type && <TypeChip type={draft.type} t={t} mini={false} />}
+      </div>
+      {filterBtn}
+    </div>
+  )
 
   return (
     <div className="fit-page">
-      <Header />
+      <Header center={headerSearch} />
       <section className="search-top">
-        <form className="searchbar" role="search" onSubmit={(e) => { e.preventDefault(); commit(draft) }}>
-          <SearchIcon size={32} />
-          <input ref={input} value={draft.q} onChange={(e) => patch({ q: e.target.value })} disabled={locked} aria-label={t('searchLabel')}
-            placeholder={locked ? t('searchLocked', { x: baseLabel(draft.base!, t) }) : t('searchPlaceholder')} />
-          {(hasApplied || draftCount > 0) && (
-            <button type="button" className="btn round" onClick={clearAll} aria-label={t('clearSearch')} title={t('clearSearch')}><CloseIcon size={18} /></button>
-          )}
-          <button type="button" className="btn tall" onClick={() => setPanel(!panel)} aria-expanded={panel} aria-label={t('openFilters')}>
-            <FilterIcon size={16} />{t('filters')}{draftCount > 0 && <span className="badge">{draftCount}</span>}
-          </button>
-          <button type="submit" className="btn primary tall">{t('find')}</button>
-        </form>
+        <div className="search-bar-m">{field}{filterBtn}</div>
 
-        {panel && (
-          <div className="panel">
+        {(panel || mounted) && (
+          <div className={`panel${panel ? '' : ' out'}`}>
             <div>
               <div className="step"><i>1</i>{t('filterBy')}</div>
-              <div className="chips">
+              <div className="chips tabs">
                 {tabs.map((x) => (
                   <button key={x.id} type="button" className={`btn tabbtn${tab === x.id ? ' on' : ''}`} onClick={() => setTab(x.id)}>
                     {draft.base?.kind === x.id && <span className="dot" style={{ background: x.dot }} />}{x.label}
@@ -223,7 +237,7 @@ export default function Search() {
                   return (
                     <button key={o.slug} type="button" className={`opt ${tab}${on ? ' on' : ''}`} aria-pressed={on}
                       onClick={() => patch(on ? { base: null } : { base: { kind: tab, slug: o.slug, label: o.label }, q: '' })}>
-                      {o.label}{on && <CloseIcon size={12} />}
+                      <span className="opt-l">{o.label}</span>{on && <CloseIcon size={12} />}
                     </button>
                   )
                 })}
@@ -231,8 +245,8 @@ export default function Search() {
             </div>
 
             <div>
-              <div className="step two"><i>2</i>{t('addType')}</div>
-              <div className="chips">
+              <div className="step two"><i>2</i><span className="d-only">{t('addType')}</span><span className="m-only">{t('typeLabel')}</span></div>
+              <div className="chips types">
                 <button type="button" className={`typeopt all${!draft.type ? ' on' : ''}`} onClick={() => patch({ type: null })}>{t('all')}</button>
                 {(['series', 'single'] as const).map((k) => (
                   <button key={k} type="button" className={`typeopt${draft.type === k ? ' on' : ''}`} aria-pressed={draft.type === k}
@@ -242,32 +256,12 @@ export default function Search() {
             </div>
 
             <div className="panel-foot">
-              <div className="chips" style={{ flex: 1, minWidth: 0 }}><ActiveChips f={draft} set={patch} t={t} /></div>
+              <div className="chips foot-chips"><ActiveChips f={draft} set={patch} t={t} /></div>
               <div className="row-gap" style={{ gap: 10 }}>
                 <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => { setDraft(applied); setPanel(false) }}>{t('cancel')}</button>
-                <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => commit(draft)}>{t('apply')}</button>
+                <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => commit(draft)}>{t('apply')}{draftCount > 0 && <span className="m-only">&nbsp;({draftCount})</span>}</button>
               </div>
             </div>
-          </div>
-        )}
-
-        {recent.length > 0 && (
-          <div className="chips">
-            <span className="muted" style={{ marginRight: 6 }}>{t('recent')}</span>
-            {recent.map((r, i) => (
-              <Link key={i} to={recentTo(r)} className={`chip ${r.keyword ? '' : KIND[r.base!.kind]?.cls ?? ''}`}>
-                {r.keyword ? KIND.kw.icon : KIND[r.base!.kind].icon}
-                <span>{r.keyword ?? baseLabel(r.base!, t)}</span>
-                {r.keyword && r.base && <span>{baseLabel(r.base, t)}</span>}
-                {r.type && <TypeChip type={r.type} t={t} />}
-                <span role="button" tabIndex={0} className="x-recent" aria-label={t('removeRecent')} title={t('removeRecent')}
-                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); removeRecent(i) }}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); removeRecent(i) } }}>
-                  <CloseIcon size={11} />
-                </span>
-              </Link>
-            ))}
-            <button type="button" className="chip danger" onClick={clearRecent}><TrashIcon size={15} /><span>{t('clearAll')}</span></button>
           </div>
         )}
       </section>
@@ -295,7 +289,7 @@ export default function Search() {
                 <p>{t('noResultsHint')}</p>
                 <div className="row-gap" style={{ marginTop: 8 }}>
                   {kw
-                    ? <button type="button" className="btn primary tall" onClick={() => { clearAll(); input.current?.focus() }}>{t('retrySearch')}</button>
+                    ? <button type="button" className="btn primary tall" onClick={() => { clearAll(); focusInput() }}>{t('retrySearch')}</button>
                     : <button type="button" className="btn primary tall" onClick={clearAll}>{t('clearFilters')}</button>}
                   <button type="button" className="btn tall" onClick={() => { setTab('genre'); setPanel(true) }}>{t('browseGenres')}</button>
                 </div>
@@ -311,7 +305,6 @@ export default function Search() {
                 })}
               </div>
             )}
-            {pg && pg.totalPages > 1 && !empty && <Pager page={page} total={pg.totalPages} go={goPage} t={t} />}
           </section>
         ) : (
           <div className="search-sections">

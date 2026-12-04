@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
@@ -10,6 +11,7 @@ export default function Profile() {
   const lib = useLibrary()
   const { history } = lib
   const saved = unwatched(lib)
+  const [tab, setTab] = useState<'saved' | 'hist'>('saved') // chỉ dùng ở mobile: hai cột xếp thành hai tab
 
   const meta = (h: Hist) => {
     if (h.done) return `${t(kindKey(h.type))} · ${t('histDone')}`
@@ -28,7 +30,13 @@ export default function Profile() {
         </div>
       </div>
 
-      <main className="mine">
+      <div className="mine-tabs" role="tablist">
+        {([['saved', t('savedTitle')], ['hist', t('watchedTitle')]] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+
+      <main className={`mine t-${tab}`}>
           <section>
             <div className="section-title">
               <h2 className="h2">{t('savedTitle')}</h2>

@@ -70,8 +70,8 @@ export default function Watch() {
   }
 
   const saveButton = (
-    <button type="button" className={`btn ${isSaved ? 'on' : ''}`} aria-pressed={isSaved} onClick={() => toggleSaved(entry!)}>
-      <BookmarkIcon size={14} fill={isSaved ? 'currentColor' : 'none'} />{isSaved ? t('watchLaterSaved') : t('watchLater')}
+    <button type="button" className={`btn save ${isSaved ? 'on' : ''}`} aria-pressed={isSaved} aria-label={isSaved ? t('watchLaterSaved') : t('watchLater')} onClick={() => toggleSaved(entry!)}>
+      <BookmarkIcon size={14} fill={isSaved ? 'currentColor' : 'none'} /><span className="lbl">{isSaved ? t('watchLaterSaved') : t('watchLater')}</span>
     </button>
   )
   const timeLabel = movie.time ? (/^\d+$/.test(movie.time) ? t('minutes', { n: movie.time }) : movie.time) : null
@@ -130,11 +130,16 @@ export default function Watch() {
   const solo = oneEp && servers.length <= 1 && !upcoming
 
   return (
-    <div className="fit-page">
+    <div className="fit-page watch-page">
       <Header />
       <div className="watch" style={solo ? { gridTemplateColumns: 'minmax(0,1fr)' } : undefined}>
         <main className="watch-main">
           <div className={`player${mini ? ' docked' : ''}`} ref={setSlot}>
+            {!mini && (
+              <button type="button" className="m-min" aria-label={t('minimize')} title={t('minimize')} onClick={() => { minimize(); nav('/tim-kiem') }}>
+                <ShrinkIcon size={16} />
+              </button>
+            )}
             {mini && (
               <>
                 <img src={movie.poster_url} alt="" />
@@ -153,7 +158,7 @@ export default function Watch() {
               </div>
             )}
             <div className="row-gap">
-              <button type="button" className="btn" onClick={mini ? expand : minimize}>
+              <button type="button" className="btn d-only" onClick={mini ? expand : minimize}>
                 {mini ? <ExpandIcon size={14} /> : <ShrinkIcon size={14} />}{mini ? t('expand') : t('minimize')}
               </button>
               {saveButton}
