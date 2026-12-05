@@ -8,7 +8,7 @@ import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
 import { detail, durationSec, type Movie } from '../api/movies'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
-import { closePlayer, enterWatch, expand, minimize, play, setCinema, usePlayer } from '../store/player'
+import { closePlayer, enterWatch, expand, getPlayer, minimize, play, setCinema, usePlayer } from '../store/player'
 
 const MAX_CAST = 5
 
@@ -46,7 +46,7 @@ export default function Watch() {
     if (!cur) return closePlayer()
     play({
       src: cur.link_embed, to: `/phim/${slug}/${cur.slug}`,
-      track: { entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total, durationSec: dur, isLast },
+      track: { entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total, durationSec: dur, isLast, onEnd: idx < eps.length - 1 ? () => { if (!getPlayer().mini) go(idx + 1) } : undefined }, // mini: không kéo người dùng về trang xem
     })
   }, [movie, cur?.link_embed, cur?.slug, cur?.name, total, dur, isLast]) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -7,6 +7,8 @@ export interface Args {
   epTotal: number | null
   durationSec: number
   isLast: boolean
+  /** Gọi khi ước lượng giờ xem chạm hết thời lượng tập. Không có = không còn tập kế, dừng. */
+  onEnd?: () => void
 }
 
 /**
@@ -44,9 +46,12 @@ export function useWatchTracker(args: Args | null) {
     flushRef.current = flush
     flush()
     let ticks = 0
+    // chỉ tự chuyển khi vượt mốc hết phim trong lần xem này (mở lại tập đã xem xong thì không bật ngược)
+    let ended = a.durationSec <= 0 || secs >= a.durationSec
     const timer = setInterval(() => {
       if (document.visibilityState !== 'visible') return
       secs += 1
+      if (!ended && secs >= a.durationSec) { ended = true; flush(); a.onEnd?.() }
       if (++ticks % 10 === 0) flush()
     }, 1000)
     const onHide = () => { if (document.visibilityState === 'hidden') flush() }
