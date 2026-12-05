@@ -98,7 +98,7 @@ export default function PlayerHost() {
   const sub = `${entry.type === 'series' ? `${t('episodeN', { n: ep.name })} · ` : ''}~${formatClock(sec)}${durationSec ? ` / ${formatClock(durationSec)}` : ''}`
   return (
     <>
-    {!mini && <div className={`cinema-dim${cinemaOn ? ' on' : ''}`} onClick={() => setCinema(false)} aria-hidden="true" />}
+    {!mini && <div className={`cinema-dim${cinemaOn ? ' on' : ''}`} onClick={() => setCinema(false)} aria-hidden="true"><span>{t('cinemaHint')}</span></div>}
     <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}${cinemaOn ? ' cinema' : ''}`} style={style}>
       <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
         allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />

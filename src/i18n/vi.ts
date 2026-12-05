@@ -65,6 +65,7 @@ export const vi = {
 
   minimize: 'Thu nhỏ',
   cinema: 'Chế độ rạp',
+  cinemaHint: 'Bấm vào vùng tối để thoát',
   expand: 'Phóng to',
   docked: 'Đang xem ở khung thu nhỏ',
   miniOpen: 'Mở lại khung xem lớn',
