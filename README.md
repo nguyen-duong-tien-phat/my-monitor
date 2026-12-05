@@ -1,21 +1,41 @@
 # my-monitor
 
-Web xem phim cá nhân, giao diện theo mockup "Phòng chiếu riêng". Dữ liệu từ API công khai [vsmov.com](https://vsmov.com/api-document).
+A personal movie-watching web app with a dark "private screening room" look. Browse new releases, search and filter thousands of titles, and keep a watch-later list and viewing history.
 
-Vite + React + TypeScript, chạy hoàn toàn trên trình duyệt (API có CORS mở, không cần backend).
+**Live demo: https://my-monitor-woad.vercel.app**
+
+![Home](docs/images/home.png)
+
+| Search with filters (desktop) | Mobile |
+|---|---|
+| ![Search and filter panel](docs/images/search-filters.png) | ![Mobile layout](docs/images/mobile.png) |
+
+## Features
+
+- **Search and filter:** keyword, genre, country or curated list, movie vs. series, and release year.
+- **Flexible pagination:** choose 5 to 100 titles per page and jump to any page.
+- **Mini player:** leave the watch page and the film keeps playing in a small window.
+- **My library:** a watch-later list, viewing history and a "continue watching" shortcut, saved in your browser.
+- **Phone and desktop:** a floating glass nav and pager on mobile, a glass filter panel on desktop.
+
+Built with React, TypeScript and Vite. Movie data comes from the public [vsmov.com API](https://vsmov.com/api-document); the interface is in Vietnamese.
+
+## Run locally
 
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # Vitest
-npm run build   # tsc + vite build → dist/
 ```
 
-## Màn hình
-`/` Trang chủ · `/tim-kiem` Tìm + bộ lọc · `/phim/:slug/:tap` Xem phim · `/cua-toi` Đã coi / để coi sau
+Or with Docker:
 
-## Cần biết
-- **Tiến độ xem là ước lượng.** Player là iframe của `streamvsmov.com` (khác origin) nên không đọc được vị trí video. App đếm số giây trang xem đang hiển thị và lưu vào `localStorage` khi mở / mỗi 10s / ẩn tab / rời trang / đổi tập. "Coi tiếp" mở đúng tập nhưng không tua tới mốc.
-- Dữ liệu "Của tôi" nằm ở `localStorage` (`my-monitor:v1`), không đồng bộ giữa các máy.
-- API chỉ có tiếng Việt, giao diện cũng chỉ tiếng Việt. Tìm kiếm cần gõ có dấu.
-- `danh-sach/*` bỏ qua tham số lọc; lọc theo loại phim chỉ có server-side ở `the-loai/*` và `quoc-gia/*` (`?type=series|single`).
+```bash
+docker build -t my-monitor .
+docker run --rm -p 8080:80 my-monitor   # http://localhost:8080
+```
+
+## Notes
+
+- Watch progress is an estimate, because the video player is a cross-origin iframe. "Continue watching" reopens the right episode but does not seek to a timestamp.
+- The library lives in `localStorage` and does not sync between devices.
+- Movie data and posters belong to their owners.
