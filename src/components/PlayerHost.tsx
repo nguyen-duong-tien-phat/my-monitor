@@ -4,7 +4,7 @@ import { CloseIcon, ExpandIcon } from './Icons'
 import { formatClock, titles, useT } from '../i18n'
 import { useWatchTracker } from '../hooks/useWatchTracker'
 import { useLibrary } from '../store/library'
-import { closePlayer, expand, getPlayer, setMiniW, setRect, usePlayer } from '../store/player'
+import { closePlayer, expand, getPlayer, setCinema, setMiniW, setRect, usePlayer } from '../store/player'
 
 /** Báo cho PlayerHost biết ô trống của trang xem nằm ở đâu để đặt iframe đè lên. */
 export function useSlot(slot: HTMLElement | null) {
@@ -37,10 +37,18 @@ export function useSlot(slot: HTMLElement | null) {
 }
 
 export default function PlayerHost() {
-  const { playing, mini, rect, miniW, anim } = usePlayer()
+  const { playing, mini, rect, miniW, anim, cinema } = usePlayer()
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight })
   const { history } = useLibrary()
   const { t } = useT()
+  const cinemaOn = !!playing && !mini && cinema
+  useEffect(() => {
+    if (!cinemaOn) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setCinema(false) }
+    document.documentElement.classList.add('cinema-on')
+    document.addEventListener('keydown', key)
+    return () => { document.documentElement.classList.remove('cinema-on'); document.removeEventListener('keydown', key) }
+  }, [cinemaOn])
   const drag = useRef<{ x: number; y: number; w: number } | null>(null)
   // Tracker nằm ở đây để vẫn đếm giờ khi khung đã thu nhỏ.
   useWatchTracker(playing?.track ?? null)
@@ -66,7 +74,10 @@ export default function PlayerHost() {
   const ch = Math.round((cw * 9) / 16)
   // Mobile (≤640px): khung nhỏ là ô 72×40 nằm trong thẻ .mini-card (xem styles.css), phía trên thanh tab.
   const corner = vp.w <= 640 ? { left: 21, top: vp.h - 127, width: 72, height: 40 } : { left: vp.w - 24 - cw, top: vp.h - 24 - ch, width: cw, height: ch }
+  const tw = Math.min(vp.w - 32, ((vp.h - 32) * 16) / 9)
+  const th = (tw * 9) / 16
   const style = mini ? corner
+    : cinemaOn ? { left: (vp.w - tw) / 2, top: (vp.h - th) / 2, width: tw, height: th }
     : rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
     : anim ? corner : { ...corner, visibility: 'hidden' as const }
 
@@ -87,7 +98,8 @@ export default function PlayerHost() {
   const sub = `${entry.type === 'series' ? `${t('episodeN', { n: ep.name })} · ` : ''}~${formatClock(sec)}${durationSec ? ` / ${formatClock(durationSec)}` : ''}`
   return (
     <>
-    <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}`} style={style}>
+    {!mini && <div className={`cinema-dim${cinemaOn ? ' on' : ''}`} onClick={() => setCinema(false)} aria-hidden="true" />}
+    <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}${cinemaOn ? ' cinema' : ''}`} style={style}>
       <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
         allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
       {mini && (

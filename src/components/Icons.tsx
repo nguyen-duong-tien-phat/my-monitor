@@ -18,6 +18,7 @@ export const TagIcon = mk(<><path d="M4 4h8l8 8-8 8-8-8z" /><circle cx="8.5" cy=
 export const GlobeIcon = mk(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></>)
 export const TrashIcon = mk(<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />)
 export const ExpandIcon = mk(<path d="M14 4h6v6M20 4l-8 8M10 20H4v-6M4 20l8-8" />)
+export const CinemaIcon = mk(<><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></>)
 export const ShrinkIcon = mk(<path d="M4 14h6v6M10 14l-7 7M20 10h-6V4M14 10l7-7" />)
 export const ListIcon = mk(<path d="M5 6h14M5 12h14M5 18h9" />)
 export const FilmIcon = mk(<><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M3 11h18M8 7l-2-4M14 7l-2-4M20 7l-2-4" /></>)

@@ -3,12 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
 import { QueryState } from '../components/State'
-import { BookmarkIcon, ExpandIcon, NextIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
+import { BookmarkIcon, CinemaIcon, ExpandIcon, NextIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
 import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
 import { detail, durationSec, type Movie } from '../api/movies'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
-import { closePlayer, enterWatch, expand, minimize, play, usePlayer } from '../store/player'
+import { closePlayer, enterWatch, expand, minimize, play, setCinema, usePlayer } from '../store/player'
 
 const MAX_CAST = 5
 
@@ -20,7 +20,7 @@ export default function Watch() {
   const q = useQuery({ queryKey: ['movie', slug], queryFn: () => detail(slug) })
   const [serverIdx, setServerIdx] = useState(0)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
-  const { mini } = usePlayer()
+  const { mini, cinema } = usePlayer()
   useSlot(slot)
   useEffect(() => setServerIdx(0), [slug])
   // Rời trang xem thì video tự thu nhỏ thành mini player.
@@ -158,6 +158,7 @@ export default function Watch() {
               </div>
             )}
             <div className="row-gap">
+              {!mini && <button type="button" className="btn" onClick={() => setCinema(!cinema)} aria-pressed={cinema}><CinemaIcon size={14} />{t('cinema')}</button>}
               <button type="button" className="btn d-only" onClick={mini ? expand : minimize}>
                 {mini ? <ExpandIcon size={14} /> : <ShrinkIcon size={14} />}{mini ? t('expand') : t('minimize')}
               </button>

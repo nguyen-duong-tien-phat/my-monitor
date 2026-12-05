@@ -64,6 +64,7 @@ export const vi = {
   nMovies1: '{n} phim',
 
   minimize: 'Thu nhỏ',
+  cinema: 'Chế độ rạp',
   expand: 'Phóng to',
   docked: 'Đang xem ở khung thu nhỏ',
   miniOpen: 'Mở lại khung xem lớn',
