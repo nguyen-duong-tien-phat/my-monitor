@@ -44,6 +44,9 @@ export interface Movie {
   tmdb: { vote_average: string }
 }
 
+/** `content` từ API có thể chứa thẻ HTML; hiển thị dạng text, không render HTML. */
+export const stripHtml = (s: string) => new DOMParser().parseFromString(s, 'text/html').body.textContent ?? ''
+
 export const PER_PAGE = 20
 
 /** Danh sách cố định của API (`danh-sach/{slug}`), không lọc thêm được ở server. */

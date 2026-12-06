@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CloseIcon, ExpandIcon } from './Icons'
+import { CloseIcon, ExpandIcon, PlayIcon } from './Icons'
 import { formatClock, titles, useT } from '../i18n'
 import { useWatchTracker } from '../hooks/useWatchTracker'
 import { useLibrary } from '../store/library'
-import { closePlayer, expand, getPlayer, setCinema, setMiniW, setRect, usePlayer } from '../store/player'
+import { closePlayer, expand, getPlayer, setCinema, setMiniPos, setMiniW, setRect, start, usePlayer } from '../store/player'
 
 /** Báo cho PlayerHost biết ô trống của trang xem nằm ở đâu để đặt iframe đè lên. */
 export function useSlot(slot: HTMLElement | null) {
@@ -37,7 +37,7 @@ export function useSlot(slot: HTMLElement | null) {
 }
 
 export default function PlayerHost() {
-  const { playing, mini, rect, miniW, anim, cinema } = usePlayer()
+  const { playing, mini, rect, miniW, miniPos, anim, cinema, started, ended } = usePlayer()
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight })
   const { history } = useLibrary()
   const { t } = useT()
@@ -50,14 +50,50 @@ export default function PlayerHost() {
     return () => { document.documentElement.classList.remove('cinema-on'); document.removeEventListener('keydown', key) }
   }, [cinemaOn])
   const drag = useRef<{ x: number; y: number; w: number } | null>(null)
+  const move = useRef<{ x: number; y: number; r: number; b: number } | null>(null)
   // Tracker nằm ở đây để vẫn đếm giờ khi khung đã thu nhỏ.
-  useWatchTracker(playing?.track ?? null)
+  // Mobile + thu nhỏ: chỉ hiện ảnh bìa, không phát (gỡ iframe, không đếm giờ xem).
+  const thumbOnly = mini && vp.w <= 640
+  // Thẻ mini luôn nằm ngay trên thanh nav; nav cao thêm khi có phân trang nên đo chiều cao nav theo từng khung hình (shortcut: vòng rAF đơn giản, nâng cấp bằng ResizeObserver nếu thấy tốn).
+  const [miniB, setMiniB] = useState(78)
+  useEffect(() => {
+    if (!thumbOnly) return
+    let raf = 0
+    const tick = () => {
+      const nav = document.querySelector('.header-right')
+      if (nav) {
+        const b = Math.round(nav.getBoundingClientRect().height) + 14 + 12 // 14 = nav cách đáy, 12 = khe giữa thẻ và nav
+        setMiniB((p) => (p === b ? p : b))
+        document.documentElement.style.setProperty('--mini-b', `${b}px`)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => { cancelAnimationFrame(raf); document.documentElement.style.removeProperty('--mini-b') }
+  }, [thumbOnly])
+  useWatchTracker(started && !thumbOnly && !ended ? playing?.track ?? null : null)
   useEffect(() => {
     const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight })
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
   const docked = !!playing && mini
+  // Desktop: mini nằm trong phần thân trang (dưới header) và né thanh phân trang; đo hai thứ đó mỗi khung hình khi mini đang hiện (shortcut: vòng rAF, nâng cấp bằng ResizeObserver nếu thấy tốn).
+  const [bnd, setBnd] = useState({ hb: 0, pl: 0, pr: 0, pt: 0 })
+  const desktopMini = docked && vp.w > 640
+  useEffect(() => {
+    if (!desktopMini) return
+    let raf = 0
+    const tick = () => {
+      const hb = Math.round(document.querySelector('.header')?.getBoundingClientRect().bottom ?? 0)
+      const pg = document.querySelector('.pager-wrap.open .pager-bar')?.getBoundingClientRect()
+      const n = pg ? { hb, pl: Math.round(pg.left), pr: Math.round(pg.right), pt: Math.round(pg.top) } : { hb, pl: 0, pr: 0, pt: 0 }
+      setBnd((p) => (p.hb === n.hb && p.pl === n.pl && p.pr === n.pr && p.pt === n.pt ? p : n))
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [desktopMini])
   useEffect(() => {
     document.documentElement.classList.toggle('mini-on', docked)
     return () => document.documentElement.classList.remove('mini-on')
@@ -72,8 +108,16 @@ export default function PlayerHost() {
   // Cả hai chế độ đều đặt bằng left/top/width/height (px) để CSS transition nội suy được giữa khung lớn và khung nhỏ.
   const cw = Math.min(miniW, vp.w - 32)
   const ch = Math.round((cw * 9) / 16)
-  // Mobile (≤640px): khung nhỏ là ô 72×40 nằm trong thẻ .mini-card (xem styles.css), phía trên thanh tab.
-  const corner = vp.w <= 640 ? { left: 21, top: vp.h - 127, width: 72, height: 40 } : { left: vp.w - 24 - cw, top: vp.h - 24 - ch, width: cw, height: ch }
+  // Mobile (≤640px): khung nhỏ là ô 80×45 nằm trong thẻ .mini-card (xem styles.css), phía trên thanh tab.
+  // Vị trí desktop: kẹp trong thân trang (không đè header), và nếu chồng theo chiều ngang lên thanh phân trang thì nằm phía trên nó.
+  const clampPos = (r: number, b: number) => {
+    const rr = Math.min(Math.max(r, 8), Math.max(8, vp.w - cw - 8))
+    const left = vp.w - rr - cw
+    const minB = bnd.pr > bnd.pl && left < bnd.pr && left + cw > bnd.pl ? vp.h - bnd.pt + 12 : 8
+    return { r: rr, b: Math.min(Math.max(b, minB), Math.max(minB, vp.h - ch - bnd.hb - 8)) }
+  }
+  const pos = clampPos(miniPos.r, miniPos.b)
+  const corner = vp.w <= 640 ? { left: 21, top: vp.h - miniB - 56, width: 80, height: 45 } : { left: vp.w - pos.r - cw, top: vp.h - pos.b - ch, width: cw, height: ch }
   const tw = Math.min(vp.w - 32, ((vp.h - 32) * 16) / 9)
   const th = (tw * 9) / 16
   const style = mini ? corner
@@ -90,6 +134,16 @@ export default function PlayerHost() {
     if (d) setMiniW(d.w + Math.max(d.x - e.clientX, (d.y - e.clientY) * (16 / 9)))
   }
   const onUp = () => { drag.current = null; setMiniW(getPlayer().miniW, true) }
+  const onDragDown = (e: React.PointerEvent) => {
+    if ((e.target as Element).closest('a, button, .mini-grip')) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    move.current = { x: e.clientX, y: e.clientY, r: pos.r, b: pos.b }
+  }
+  const onDragMove = (e: React.PointerEvent) => {
+    const d = move.current
+    if (d) { const p = clampPos(d.r - (e.clientX - d.x), d.b - (e.clientY - d.y)); setMiniPos(p.r, p.b) }
+  }
+  const onDragUp = () => { if (move.current) { move.current = null; const p = getPlayer().miniPos; setMiniPos(p.r, p.b, true) } }
   const onKey = (e: React.KeyboardEvent) => {
     const dir = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 }[e.key]
     if (dir) { e.preventDefault(); setMiniW(miniW + dir * 40, true) }
@@ -100,11 +154,27 @@ export default function PlayerHost() {
     <>
     {!mini && <div className={`cinema-dim${cinemaOn ? ' on' : ''}`} onClick={() => setCinema(false)} aria-hidden="true"><span>{t('cinemaHint')}</span></div>}
     <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}${cinemaOn ? ' cinema' : ''}`} style={style}>
-      <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
-        allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
+      {ended ? (
+        <div className="ph-end" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }}>
+          <div>
+            <b>{t('endTitle')}</b>
+            <p>{t('endHint')}</p>
+            <Link to="/tim-kiem" className="btn primary" onClick={closePlayer}>{t('findNew')}</Link>
+          </div>
+        </div>
+      ) : thumbOnly ? (
+        <div className="ph-thumb" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }} />
+      ) : started ? (
+        <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
+          allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
+      ) : (
+        <button type="button" className="ph-start" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }} onClick={start} aria-label={t('startPlay')}>
+          <span><PlayIcon size={28} /></span>
+        </button>
+      )}
       {mini && (
         <>
-          <div className="mini-ctl mini-top">
+          <div className="mini-ctl mini-top" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp}>
             <div className="mini-info">
               <b>{title}</b>
               <span>{sub}</span>
@@ -123,7 +193,7 @@ export default function PlayerHost() {
         <Link to={playing.to} onClick={expand} className="mc-thumb" aria-label={t('miniOpen')}><span className="mc-bar"><i style={{ width: `${pct}%` }} /></span></Link>
         <Link to={playing.to} onClick={expand} className="mc-text"><b>{title}</b><span>{sub}</span></Link>
         <Link to={playing.to} onClick={expand} className="mc-btn" aria-label={t('miniOpen')} title={t('miniOpen')}><ExpandIcon size={18} /></Link>
-        <button type="button" className="mc-btn" onClick={closePlayer} aria-label={t('close')} title={t('close')}><CloseIcon size={16} /></button>
+        <button type="button" className="mc-btn" onClick={closePlayer} aria-label={t('close')} title={t('close')}><CloseIcon size={24} /></button>
       </div>
     )}
     </>

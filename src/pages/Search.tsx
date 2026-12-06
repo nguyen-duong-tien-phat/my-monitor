@@ -243,10 +243,10 @@ export default function Search() {
 
   const items = (results.data?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
   const pg = results.data?.pagination
-  const tabs: { id: Tab; label: string; dot: string }[] = [
-    { id: 'genre', label: t('tabGenre'), dot: 'var(--genre)' },
-    { id: 'country', label: t('tabCountry'), dot: 'var(--country)' },
-    { id: 'list', label: t('tabList'), dot: 'var(--list)' },
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'genre', label: t('tabGenre') },
+    { id: 'country', label: t('tabCountry') },
+    { id: 'list', label: t('tabList') },
   ]
   const options: { slug: string; label: string }[] = tab === 'list'
     ? LISTS.map((l) => ({ slug: l.slug, label: t(l.label) }))
@@ -311,7 +311,7 @@ export default function Search() {
               <div className="chips tabs">
                 {tabs.map((x) => (
                   <button key={x.id} type="button" className={`btn tabbtn ${x.id}${tab === x.id ? ' on' : ''}`} onClick={() => setTab(x.id)}>
-                    <span className="dot" style={{ ['--d' as string]: x.dot }} />{x.label}
+                    {x.label}
                   </button>
                 ))}
               </div>

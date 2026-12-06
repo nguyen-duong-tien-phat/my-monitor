@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { titles } from '../i18n'
 import { CloseIcon } from './Icons'
+import HoverInfo from './HoverInfo'
 
 interface Props {
   to: string
@@ -19,8 +20,19 @@ interface Props {
 
 export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, onRemove, removeLabel }: Props) {
   const title = titles({ name, origin })
+  // Popover thông tin khi rê chuột (chỉ desktop có chuột): hiện sau một nhịp để lướt qua không nháy, đi theo con trỏ.
+  const slug = /^\/phim\/([^/?#]+)/.exec(to)?.[1]
+  const cur = useRef({ x: 0, y: 0 })
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const canHover = () => !!slug && innerWidth > 640 && matchMedia('(hover: hover) and (pointer: fine)').matches
   return (
-    <div className="card">
+    <div className="card"
+      onMouseEnter={(e) => { cur.current = { x: e.clientX, y: e.clientY }; if (canHover()) timer.current = setTimeout(() => setPos(cur.current), 350) }}
+      onMouseMove={(e) => { cur.current = { x: e.clientX, y: e.clientY }; if (pos) setPos(cur.current) }}
+      onMouseLeave={() => { clearTimeout(timer.current); setPos(null) }}>
+      {pos && slug && <HoverInfo slug={slug} name={name} origin={origin} x={pos.x} y={pos.y} />}
       <Link to={to}>
         <div className="frame"><img src={thumb} alt={title.main} loading="lazy" /></div>
         <b>{title.main}</b>

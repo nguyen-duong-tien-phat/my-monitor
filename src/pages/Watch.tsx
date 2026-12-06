@@ -3,14 +3,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
 import { QueryState } from '../components/State'
-import { BookmarkIcon, CinemaIcon, ExpandIcon, NextIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
+import { BookmarkIcon, CinemaIcon, ExpandIcon, NextIcon, PlayIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
 import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
-import { detail, durationSec, type Movie } from '../api/movies'
+import { detail, durationSec, stripHtml, type Movie } from '../api/movies'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
-import { closePlayer, enterWatch, expand, getPlayer, minimize, play, setCinema, usePlayer } from '../store/player'
+import { closePlayer, endPlayback, enterWatch, expand, getPlayer, minimize, play, setCinema, usePlayer } from '../store/player'
 
 const MAX_CAST = 5
+const GROUP_DESKTOP = 36, GROUP_MOBILE = 16 // số tập mỗi nhóm; phim dài thì chia nhóm để không phải cuộn, mobile ít hơn cho khỏi dài
+const LONG_SYNOPSIS = 180 // mô tả dài hơn mức này thì gập lại, có nút Xem thêm
 
 export default function Watch() {
   const { slug = '', tap } = useParams()
@@ -38,6 +40,20 @@ export default function Watch() {
   const cur = eps.find((e) => e.slug === tap) ?? eps.find((e) => e.slug === resumeEp) ?? eps[0]
   const idx = cur ? eps.indexOf(cur) : -1
   const total = parseInt(movie?.episode_total ?? '', 10) || null
+  // Nhóm tập đang mở: tự theo tập đang xem, bấm nhóm khác để xem tập khác mà không đổi tập.
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 640px)').matches)
+  useEffect(() => {
+    const m = matchMedia('(max-width: 640px)'), on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  const PER_GROUP = narrow ? GROUP_MOBILE : GROUP_DESKTOP
+  const curGroup = Math.max(0, Math.floor(idx / PER_GROUP))
+  const [group, setGroup] = useState(curGroup)
+  useEffect(() => setGroup(curGroup), [curGroup, slug])
+  const away = group !== curGroup // nút "Về tập N" hiện khi đang xem nhóm khác
+  const [descOpen, setDescOpen] = useState(false)
+  useEffect(() => setDescOpen(false), [slug])
 
   const dur = durationSec(movie?.time)
   const isLast = idx === eps.length - 1 && (!total || eps.length >= total)
@@ -46,7 +62,7 @@ export default function Watch() {
     if (!cur) return closePlayer()
     play({
       src: cur.link_embed, to: `/phim/${slug}/${cur.slug}`,
-      track: { entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total, durationSec: dur, isLast, onEnd: idx < eps.length - 1 ? () => { if (!getPlayer().mini) go(idx + 1) } : undefined }, // mini: không kéo người dùng về trang xem
+      track: { entry, ep: { slug: cur.slug, name: cur.name }, epTotal: total, durationSec: dur, isLast, onEnd: idx < eps.length - 1 ? () => { if (!getPlayer().mini) go(idx + 1) } : isLast ? endPlayback : undefined }, // mini: không kéo người dùng về trang xem
     })
   }, [movie, cur?.link_embed, cur?.slug, cur?.name, total, dur, isLast]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -70,18 +86,18 @@ export default function Watch() {
   }
 
   const saveButton = (
-    <button type="button" className={`btn save ${isSaved ? 'on' : ''}`} aria-pressed={isSaved} aria-label={isSaved ? t('watchLaterSaved') : t('watchLater')} onClick={() => toggleSaved(entry!)}>
-      <BookmarkIcon size={14} fill={isSaved ? 'currentColor' : 'none'} /><span className="lbl">{isSaved ? t('watchLaterSaved') : t('watchLater')}</span>
+    <button type="button" className={`btn save ${isSaved ? 'on' : ''}`} aria-pressed={isSaved} aria-label={isSaved ? t('watchLaterSaved') : t('watchLater')} title={isSaved ? t('watchLaterSaved') : t('watchLater')} onClick={() => toggleSaved(entry!)}>
+      <BookmarkIcon size={16} fill={isSaved ? 'currentColor' : 'none'} />
     </button>
   )
   const timeLabel = movie.time ? (/^\d+$/.test(movie.time) ? t('minutes', { n: movie.time }) : movie.time) : null
   const chips = (
     <div className="chips">
       {movie.category.map((c) => (
-        <Link key={c.slug} className="chip genre" to={`/tim-kiem?bk=genre&bs=${c.slug}&bl=${encodeURIComponent(c.name)}`}><TagIcon size={15} />{c.name}</Link>
+        <Link key={c.slug} className="chip genre" to={`/tim-kiem?bk=genre&bs=${c.slug}&bl=${encodeURIComponent(c.name)}`}><TagIcon size={13} />{c.name}</Link>
       ))}
       {movie.country.map((c) => (
-        <Link key={c.slug} className="chip country" to={`/tim-kiem?bk=country&bs=${c.slug}&bl=${encodeURIComponent(c.name)}`}><GlobeIcon size={15} />{c.name}</Link>
+        <Link key={c.slug} className="chip country" to={`/tim-kiem?bk=country&bs=${c.slug}&bl=${encodeURIComponent(c.name)}`}><GlobeIcon size={13} />{c.name}</Link>
       ))}
     </div>
   )
@@ -121,18 +137,23 @@ export default function Watch() {
   const meta = [
     title!.sub, movie.year || null, timeLabel,
     movie.type === 'series' ? (total ? t('epMeta', { ep: cur.name, total }) : t('epMetaNoTotal', { ep: cur.name })) : null,
-    +(movie.tmdb?.vote_average ?? 0) > 0 ? `TMDB ${movie.tmdb.vote_average}` : null,
   ].filter(Boolean).join(' · ')
 
   const upcoming = total && total > eps.length && total <= 500 ? total - eps.length : 0
   // Phim chỉ có 1 tập (phim lẻ…): không cần chuyển tập, và không cần cột tập nếu cũng không có server khác / tập sắp ra.
   const oneEp = eps.length <= 1
+  const allCount = eps.length + upcoming
+  const groups = Math.ceil(allCount / PER_GROUP)
+  const lo = group * PER_GROUP, hi = Math.min(allCount, lo + PER_GROUP)
+  const tmdb = +(movie.tmdb?.vote_average ?? 0) > 0 ? String(movie.tmdb.vote_average) : null
+  const synopsis = movie.content ? stripHtml(movie.content) : ''
+  const longSynopsis = synopsis.length > LONG_SYNOPSIS
   const solo = oneEp && servers.length <= 1 && !upcoming
 
   return (
     <div className="fit-page watch-page">
       <Header />
-      <div className="watch" style={solo ? { gridTemplateColumns: 'minmax(0,1fr)' } : undefined}>
+      <div className="watch">
         <main className="watch-main">
           <div className={`player${mini ? ' docked' : ''}`} ref={setSlot}>
             {!mini && (
@@ -158,58 +179,90 @@ export default function Watch() {
               </div>
             )}
             <div className="row-gap">
-              {!mini && <button type="button" className="btn" onClick={() => setCinema(!cinema)} aria-pressed={cinema}><CinemaIcon size={14} />{t('cinema')}</button>}
-              <button type="button" className="btn d-only" onClick={mini ? expand : minimize}>
-                {mini ? <ExpandIcon size={14} /> : <ShrinkIcon size={14} />}{mini ? t('expand') : t('minimize')}
+              {!mini && <button type="button" className="btn ico" onClick={() => setCinema(!cinema)} aria-pressed={cinema} aria-label={t('cinema')} title={t('cinema')}><CinemaIcon size={16} /></button>}
+              <button type="button" className="btn ico d-only" onClick={mini ? expand : minimize} aria-label={mini ? t('expand') : t('minimize')} title={mini ? t('expand') : t('minimize')}>
+                {mini ? <ExpandIcon size={16} /> : <ShrinkIcon size={16} />}
               </button>
               {saveButton}
             </div>
           </div>
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div>
+          {!solo && (
+          <section className="eps-sec">
+            <div className="aside-head">
+              <div className="eps-title">
+                <b>{t('episodes')}</b>
+                {!oneEp && <span className="count">{t('epsProgress', { n: eps.length, total: allCount, ep: cur.name })}</span>}
+                {groups > 1 && ( // luôn có mặt (chỉ mờ đi) để hiện/ẩn không làm đẩy nội dung
+                  <button type="button" className={`btn jump${away ? ' in' : ''}`} tabIndex={away ? 0 : -1} aria-hidden={!away} onClick={() => setGroup(curGroup)}><PlayIcon size={12} />{t('backToEp', { n: cur.name })}</button>
+                )}
+              </div>
+              <div className="eps-ctl">
+                {groups > 1 && (
+                  <div className="seg" role="group" aria-label={t('episodeGroups')}>
+                    {Array.from({ length: groups }, (_, g) => (
+                      <button key={g} type="button" className={`server${g === group ? ' on' : ''}${g === curGroup ? ' here' : ''}`} aria-pressed={g === group} onClick={() => setGroup(g)}>
+                        {g * PER_GROUP + 1}–{Math.min(allCount, (g + 1) * PER_GROUP)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {servers.length > 1 && (
+                  <div className="seg" role="group">
+                    {servers.map((s, i) => (
+                      <button key={s.name} type="button" className={`server${s === server ? ' on' : ''}`} aria-pressed={s === server} onClick={() => setServerIdx(i)}>{s.name}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="eps">
+              {Array.from({ length: hi - lo }, (_, k) => {
+                const i = lo + k, e = eps[i]
+                if (!e) return <button key={`soon${i}`} type="button" className="ep soon" disabled aria-label={t('episodeN', { n: i + 1 })}>{i + 1}</button>
+                return (
+                  <button key={e.slug} type="button" aria-label={t('episodeN', { n: e.name })} aria-current={e === cur ? 'true' : undefined}
+                    className={`ep${e === cur ? ' cur' : i < idx ? ' seen' : ''}`} onClick={() => go(i)}>
+                    {e.name}
+                    {upcoming > 0 && i === eps.length - 1 && e !== cur && <span className="new" aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+          )}
+        </main>
+
+        <aside className="aside">
+          <section className="info">
+            <div className="watch-head">
               <h1 className="watch-title">{title!.main}</h1>
               <p className="muted" style={{ marginTop: 8 }}>{meta}</p>
             </div>
+            <div className="info-body">
             {chips}
-            {movie.content && <p className="synopsis">{stripHtml(movie.content)}</p>}
-          </section>
-        </main>
-
-        {!solo && (
-          <aside className="aside">
-            <div className="aside-head">
-              <b>{t('episodes')}</b>
-            </div>
-            {servers.length > 1 && (
-              <div className="seg" role="group">
-                {servers.map((s, i) => (
-                  <button key={s.name} type="button" className={`server${s === server ? ' on' : ''}`} aria-pressed={s === server} onClick={() => setServerIdx(i)}>{s.name}</button>
-                ))}
+            {synopsis && (
+              <div className="synopsis-box">
+                <p className={`synopsis${longSynopsis && !descOpen ? ' clamp' : ''}`}>{synopsis}</p>
+                {longSynopsis && (
+                  <button type="button" className="more" aria-expanded={descOpen} onClick={() => setDescOpen(!descOpen)}>
+                    {descOpen ? t('seeLess') : t('seeMore')}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ transform: descOpen ? 'rotate(180deg)' : undefined }}><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                )}
               </div>
             )}
-            <div className="eps">
-              {eps.map((e, i) => (
-                <button key={e.slug} type="button" aria-label={t('episodeN', { n: e.name })} aria-current={e === cur ? 'true' : undefined}
-                  className={`ep${e === cur ? ' cur' : i < idx ? ' seen' : ''}`} onClick={() => go(i)}>
-                  {e.name}
-                  {upcoming > 0 && i === eps.length - 1 && e !== cur && <span className="new" aria-hidden="true" />}
-                </button>
-              ))}
-              {Array.from({ length: upcoming }, (_, i) => (
-                <button key={`soon${i}`} type="button" className="ep soon" disabled aria-label={t('episodeN', { n: eps.length + i + 1 })}>{eps.length + i + 1}</button>
-              ))}
+            <People movie={movie} t={t} tmdb={tmdb} />
             </div>
-          </aside>
-        )}
+          </section>
+        </aside>
       </div>
     </div>
   )
 }
 
-function People({ movie, t }: { movie: Movie; t: T }) {
+function People({ movie, t, tmdb }: { movie: Movie; t: T; tmdb?: string | null }) {
   const cast = movie.actor.filter(Boolean)
   const rest = cast.length - MAX_CAST
-  if (!movie.director.length && !cast.length) return null
+  if (!movie.director.length && !cast.length && !tmdb) return null
   return (
     <dl className="people">
       {movie.director.length > 0 && <><dt>{t('director')}</dt><dd>{movie.director.join(', ')}</dd></>}
@@ -219,9 +272,7 @@ function People({ movie, t }: { movie: Movie; t: T }) {
           <dd>{cast.slice(0, MAX_CAST).join(', ')}{rest > 0 && <span className="muted">{t('andOthers', { n: rest })}</span>}</dd>
         </>
       )}
+      {tmdb && <><dt>{t('tmdbScore')}</dt><dd><b className="vote">{tmdb}</b> / 10</dd></>}
     </dl>
   )
 }
-
-/** `content` từ API có thể chứa thẻ HTML; hiển thị dạng text, không render HTML. */
-const stripHtml = (s: string) => new DOMParser().parseFromString(s, 'text/html').body.textContent ?? ''

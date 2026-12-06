@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useT } from '../i18n'
-import { HomeIcon, NextIcon, PlayIcon, PrevIcon, SearchIcon, UserIcon } from './Icons'
-import { expand, usePlayer } from '../store/player'
+import { HomeIcon, NextIcon, PrevIcon, SearchIcon, UserIcon } from './Icons'
 import { usePager } from '../store/pager'
 import type { ReactNode } from 'react'
 
@@ -157,7 +156,6 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
     addEventListener('scroll', on, { passive: true })
     return () => removeEventListener('scroll', on)
   }, [])
-  const { playing } = usePlayer()
   const nav = useRef<HTMLElement>(null)
   const [pill, setPill] = useState<Pill>(last)
   const measure = () => {
@@ -186,9 +184,6 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
   const slots = useRef(1)
   if (pg) slots.current = pageSeq(pg.page, pg.total).length
   const pw = slots.current * 32 + 2 * 30 + 24
-  const back = useAppear(!!playing && !pathname.startsWith('/phim/'))
-  const backTo = useRef('')
-  if (playing) backTo.current = playing.to
   return (
     <header className={`header${stuck ? ' stuck' : ''}`}>
       <div className="header-main">
@@ -200,7 +195,7 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
         {!center && <span className="logo-text">{t('appName')}</span>}
       </Link>
       {center && <div className="header-center">{center}</div>}
-      <div className={`header-right${pagerOn ? ' has-pager' : ''}${back.shown ? ' has-back' : ''}`} style={{ ['--pw' as string]: `${pw}px` }}>
+      <div className={`header-right${pagerOn ? ' has-pager' : ''}`} style={{ ['--pw' as string]: `${pw}px` }}>
         <PagerBar />
         <div className="hr-row">
         <nav className="mainnav" aria-label={t('mainNav')} ref={nav}>
@@ -211,10 +206,6 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
               {l.icon}
             </NavLink>
           ))}
-          {/* lối quay lại phim đang xem (đang có phim phát, như mini player) khi không ở trang xem */}
-          {back.mounted && (
-            <Link to={backTo.current} onClick={expand} className={`navlink back${back.shown ? ' in' : ''}`} aria-label={t('backToWatch')} title={t('backToWatch')} tabIndex={back.shown ? 0 : -1}><PlayIcon /></Link>
-          )}
         </nav>
         </div>
       </div>
