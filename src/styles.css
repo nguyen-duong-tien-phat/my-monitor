@@ -338,17 +338,29 @@ html.cinema-on { overflow: hidden; }
 /* Khung chờ + hiệu ứng thẻ hiện ra khi tải xong */
 @keyframes shimmer { to { background-position: -200% 0; } }
 /* margin âm bù đúng khoảng gap của danh sách để không có bước nhảy lúc bắt đầu */
-@keyframes reveal { from { grid-template-rows: 0fr; opacity: 0; margin-bottom: calc(-1 * var(--sec-gap)); } }
+@keyframes reveal { from { grid-template-rows: 0fr; opacity: 0; filter: blur(10px); margin-bottom: calc(-1 * var(--sec-gap)); } }
 .reveal { display: grid; grid-template-rows: 1fr; animation: reveal .55s cubic-bezier(.2,.7,.2,1); }
 .reveal > * { min-height: 0; overflow: hidden; }
-@keyframes revealout { to { grid-template-rows: 0fr; opacity: 0; margin-bottom: calc(-1 * var(--sec-gap)); } }
+@keyframes revealout { to { grid-template-rows: 0fr; opacity: 0; filter: blur(10px); margin-bottom: calc(-1 * var(--sec-gap)); } }
 .reveal.out { animation: revealout .38s cubic-bezier(.4,0,.6,1) forwards; }
-@keyframes cardout { to { opacity: 0; transform: scale(.92); width: 0; margin-right: calc(-1 * var(--rail-gap, 20px)); } }
+@keyframes cardout { to { opacity: 0; filter: blur(10px); transform: scale(.94); width: 0; margin-right: calc(-1 * var(--rail-gap, 20px)); } }
 .swap { position: relative; }
-@keyframes leave { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes leave { to { opacity: 0; filter: blur(12px); } }
 .leave { position: absolute; top: 0; left: 0; right: 0; z-index: 1; pointer-events: none; animation: leave .24s ease forwards; }
 .leave .reveal, .leave .card.enter { animation: none; }
-@keyframes cardin { from { opacity: 0; transform: translateY(14px); } }
+.btn.ico.on { background: var(--text); border-color: var(--text); color: #14131a; }
+.add-shelf { gap: 8px; align-self: flex-start; }
+/* hàng nháp lúc đang chọn bộ lọc: skeleton đứng yên */
+.still .skel .frame, .still .skel i { animation: none; }
+.add-shelf.on { background: var(--text); border-color: var(--text); color: #14131a; }
+/* Trình tự tải: phim cũ nhoè dần ↔ skeleton rõ dần (xếp chồng cùng một ô lưới) */
+.stage { display: grid; }
+.stage > * { grid-area: 1 / 1; min-width: 0; }
+@keyframes blurout { to { opacity: 0; filter: blur(14px); } }
+@keyframes blurin { from { opacity: 0; filter: blur(14px); } }
+.stage.out > .stage-main { animation: blurout .26s ease forwards; pointer-events: none; }
+.stage.out > .stage-skel { animation: blurin .26s ease; }
+@keyframes cardin { from { opacity: 0; filter: blur(14px); } }
 .skel .frame, .skel i { background: linear-gradient(100deg, var(--panel) 30%, #1f1d29 50%, var(--panel) 70%) 0 0 / 200% 100%; animation: shimmer 1.3s linear infinite; }
 .skel i { display: block; height: 14px; width: 80%; margin-top: 12px; border-radius: 6px; }
 .skel i + i { width: 50%; height: 12px; margin-top: 8px; }
@@ -528,7 +540,7 @@ html.cinema-on { overflow: hidden; }
   .panel-foot { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 12px; padding: 12px 16px 16px; border-top: 1px solid var(--line2); }
   .foot-chips:empty { display: none; }
   .panel-foot .row-gap { flex-wrap: nowrap; }
-  .panel-foot .btn { flex: 1; height: 44px; font-size: 16px !important; font-weight: 600; }
+          .panel-foot .btn { flex: 1; height: 44px; font-size: 16px !important; font-weight: 600; }
 
   /* xem phim: video dính trên cùng, thông tin + lưới tập cuộn bên dưới */
   .watch-page .watch { display: flex; flex-direction: column; gap: 16px; padding: 0 var(--pad) var(--dock); }

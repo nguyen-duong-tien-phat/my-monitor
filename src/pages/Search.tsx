@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
 import { QueryState } from '../components/State'
-import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, NextIcon, PrevIcon, SearchIcon, TagIcon } from '../components/Icons'
+import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, NextIcon, PlusIcon, PrevIcon, SearchIcon, SettingsIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
 import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type Item, type MovieType, type Page } from '../api/movies'
 import { unwatched, useLibrary, type Entry, type Recent, type Saved } from '../store/library'
 import { setPager } from '../store/pager'
+import { addShelf, removeShelf, updateShelf, useShelves, type ShelfCfg } from '../store/shelves'
 
 type Base = NonNullable<Recent['base']>
 type Tab = Base['kind']
@@ -103,18 +105,17 @@ function Reveal({ skip, leaving, children }: { skip: boolean; leaving?: boolean;
   return <div className={leaving ? 'reveal out' : anim && !done ? 'reveal' : undefined} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setDone(true) }}>{children}</div>
 }
 
-/** Danh sách có phần tử bị gỡ thì giữ nó thêm `ms` (đánh dấu `leaving`) để chạy animation thoát, rồi mới bỏ. Phần tử mới chèn lên đầu. */
-function useLingerList<T extends { slug: string }>(items: T[], ms: number) {
+/** Danh sách có phần tử bị gỡ thì giữ nó thêm `ms` (đánh dấu `leaving`) để chạy animation thoát, rồi mới bỏ. Phần tử mới chèn lên đầu (`append`: xuống cuối). */
+function useLingerList<T>(items: T[], ms: number, keyOf: (i: T) => string, append = false) {
   const [list, setList] = useState(() => items.map((item) => ({ item, leaving: false })))
-  const key = items.map((i) => i.slug).join()
+  const key = items.map(keyOf).join()
   useEffect(() => {
-    const cur = new Map(items.map((i) => [i.slug, i]))
+    const cur = new Map(items.map((i) => [keyOf(i), i]))
     setList((prev) => {
-      const old = new Set(prev.map((p) => p.item.slug))
-      return [
-        ...items.filter((i) => !old.has(i.slug)).map((item) => ({ item, leaving: false })),
-        ...prev.map((p) => (cur.has(p.item.slug) ? { item: cur.get(p.item.slug)!, leaving: false } : { ...p, leaving: true })),
-      ]
+      const old = new Set(prev.map((p) => keyOf(p.item)))
+      const added = items.filter((i) => !old.has(keyOf(i))).map((item) => ({ item, leaving: false }))
+      const kept = prev.map((p) => (cur.has(keyOf(p.item)) ? { item: cur.get(keyOf(p.item))!, leaving: false } : { ...p, leaving: true }))
+      return append ? [...kept, ...added] : [...added, ...kept]
     })
     const id = setTimeout(() => setList((prev) => prev.filter((p) => !p.leaving)), ms)
     return () => clearTimeout(id)
@@ -124,7 +125,7 @@ function useLingerList<T extends { slug: string }>(items: T[], ms: number) {
 
 /** Hàng "Lưu mà chưa coi": mỗi thẻ có nút lưu; bỏ lưu thì thẻ thu lại, hết sạch thì cả hàng khép lại. */
 function SavedRow({ saved, skip, t }: { saved: Saved[]; skip: boolean; t: T }) {
-  const list = useLingerList(saved.slice(0, ROW_MAX), 400)
+  const list = useLingerList(saved.slice(0, ROW_MAX), 400, (m) => m.slug)
   if (!list.length) return null
   return (
     <Reveal skip={skip} leaving={saved.length === 0}>
@@ -159,6 +160,44 @@ function Swap({ k, children }: { k: string; children: ReactNode }) {
   return <div className="swap">{ghost && <div className="leave" aria-hidden="true" inert>{ghost}</div>}{children}</div>
 }
 
+const STAGE_OUT_MS = 260
+const STAGE_SKEL_MS = 500
+
+/**
+ * Trình tự tải: phim đang hiện nhoè dần thành skeleton → skeleton giữ tối thiểu STAGE_SKEL_MS (kể cả khi tải xong ngay) → phim mới rõ dần.
+ * `key` đổi = một lần tải mới (rỗng = chưa có gì để hiện); `fresh` là dữ liệu của đúng key đó, undefined khi chưa có.
+ */
+function useStaged<T>(key: string, fresh: T | undefined) {
+  const [shown, setShown] = useState<T>()
+  const [phase, setPhase] = useState<'skel' | 'out' | 'show'>('skel')
+  const [minDone, setMinDone] = useState(false)
+  const cur = useRef({ shown, phase })
+  cur.current = { shown, phase }
+  useEffect(() => {
+    setMinDone(false)
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const skel = () => { setPhase('skel'); timers.push(setTimeout(() => setMinDone(true), STAGE_SKEL_MS)) }
+    if (!key) { setShown(undefined); skel() }
+    else if (cur.current.shown !== undefined && cur.current.phase !== 'skel') { setPhase('out'); timers.push(setTimeout(skel, STAGE_OUT_MS)) }
+    else skel()
+    return () => timers.forEach(clearTimeout)
+  }, [key])
+  useEffect(() => {
+    if (key && phase === 'skel' && minDone && fresh !== undefined) { setShown(fresh); setPhase('show') }
+  }, [key, phase, minDone, fresh])
+  return { shown, phase }
+}
+
+/** Khung hiển thị theo `phase` của useStaged; phần "main" giữ nguyên chỗ từ show sang out nên thẻ không bị dựng lại. */
+function StageView({ phase, skeleton, children }: { phase: 'skel' | 'out' | 'show'; skeleton: ReactNode; children: ReactNode }) {
+  return (
+    <div className={`stage ${phase}`}>
+      {phase !== 'skel' && <div key="m" className="stage-main">{children}</div>}
+      {phase !== 'show' && <div key="s" className="stage-skel">{skeleton}</div>}
+    </div>
+  )
+}
+
 /** Số phim tối đa mỗi hàng ở trang chủ tìm kiếm; hàng luôn một dòng, thừa chiều ngang thì cuộn. */
 const ROW_MAX = 10
 
@@ -187,32 +226,212 @@ function Rail({ n, children }: { n: number; children: ReactNode }) {
   )
 }
 
-function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: string; t: T }) {
-  const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
-  const items = (q.data?.items ?? []).slice(0, ROW_MAX)
-  if (q.isPending) {
-    return (
-      <section>
-        <div className="section-head" style={{ marginBottom: 20 }}><div className="section-title"><h2 className="h2">{title}</h2><span className="count">{sub}</span></div></div>
-        <div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>
-      </section>
-    )
-  }
-  if (!items.length) return null
-  const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null, year: null })}`
+/**
+ * Thân panel Bộ lọc dùng chung (thanh tìm kiếm và chỗ chỉnh hàng phim): tab nguồn → chip mục → loại phim (+ `extra`, vd năm) → chân panel (`foot`).
+ * `tab` là tab đang xem, không nhất thiết là mục đang chọn; `enabled` bật tải danh sách thể loại / quốc gia.
+ */
+function FilterBody({ tab, onTab, enabled, isOn, onPick, type, onType, extra, foot, t }: {
+  tab: Tab; onTab: (t: Tab) => void; enabled: boolean
+  isOn: (slug: string) => boolean; onPick: (slug: string, label: string, wasOn: boolean) => void
+  type: MovieType | null; onType: (v: MovieType | null) => void
+  extra?: ReactNode; foot: ReactNode; t: T
+}) {
+  const opts = useQuery({ queryKey: [tab], queryFn: tab === 'genre' ? genres : countries, enabled: enabled && tab !== 'list', staleTime: Infinity })
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'genre', label: t('tabGenre') },
+    { id: 'country', label: t('tabCountry') },
+    { id: 'list', label: t('tabList') },
+  ]
+  const options = tab === 'list' ? LISTS.map((l) => ({ slug: l.slug, label: t(l.label) })) : (opts.data ?? []).map((o) => ({ slug: o.slug, label: o.name }))
+  return (
+    <>
+      <div>
+        <div className="chips tabs">
+          {tabs.map((x) => (
+            <button key={x.id} type="button" className={`btn tabbtn ${x.id}${tab === x.id ? ' on' : ''}`} onClick={() => onTab(x.id)}>{x.label}</button>
+          ))}
+        </div>
+        <div className="opts" role="group" aria-label={tabs.find((x) => x.id === tab)!.label}>
+          {opts.isLoading && tab !== 'list' && <span className="muted">{t('loading')}</span>}
+          {opts.isError && <button type="button" className="btn small" onClick={() => opts.refetch()}>{t('retry')}</button>}
+          {options.map((o) => {
+            const on = isOn(o.slug)
+            return (
+              <button key={o.slug} type="button" className={`opt ${tab}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onPick(o.slug, o.label, on)}>
+                <span className="opt-l">{o.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="extra-sec">
+        <div className="type-sec">
+          <div className="step">{t('typeLabel')}</div>
+          <TypeSwitch value={type} onChange={onType} label={t('typeLabel')}
+            items={[{ v: null, label: t('all') }, ...(['series', 'single'] as const).map((k) => ({ v: k, label: t(kindKey(k)) }))]} />
+        </div>
+        {extra}
+      </div>
+      <div className="panel-foot">{foot}</div>
+    </>
+  )
+}
+
+/** Vòng đời pop-up bộ lọc: giữ mounted thêm chút để chạy animation đóng; bấm ra ngoài (trừ vùng `ignore`) hoặc Esc = Huỷ. */
+function usePopup(open: boolean, cancel: () => void, ignore: string) {
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    if (open) return setMounted(true)
+    const id = setTimeout(() => setMounted(false), 280)
+    return () => clearTimeout(id)
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => { if (!(e.target as Element).closest(ignore)) cancel() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel() }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [open, cancel, ignore])
+  return mounted
+}
+
+/**
+ * Pop-up chọn bộ lọc của một hàng phim: cùng `.panel` (kính, animation mở/đóng, bottom sheet trên mobile) và FilterBody với nút Bộ lọc ở thanh tìm kiếm,
+ * mọc ra từ nút `anchor` (nút ⚙ của hàng, hoặc nút Thêm hàng). Chỉ sửa nháp, nút Áp dụng bên dưới mới ghi. Nút mở phải có `data-pop={id}`.
+ */
+function ShelfPopup({ id, anchor, align, open, onClose, base, type, onChange, t, lead, children }: {
+  id: string; anchor: RefObject<HTMLElement | null>; align: 'start' | 'end'; open: boolean; onClose: () => void
+  base: ShelfCfg['base']; type: ShelfCfg['type']; onChange: (p: Partial<Pick<ShelfCfg, 'base' | 'type'>>) => void
+  t: T; lead?: ReactNode; children?: ReactNode
+}) {
+  const mounted = usePopup(open, onClose, `[data-pop="${id}"]`)
+  const [tab, setTab] = useState<Tab>(base.kind)
+  useEffect(() => { if (open) setTab(base.kind) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [pos, setPos] = useState<React.CSSProperties | undefined>()
+  useLayoutEffect(() => {
+    if (!open && !mounted) return
+    const measure = () => {
+      const el = anchor.current
+      if (!el || innerWidth <= 640) return setPos(undefined) // mobile: bottom sheet theo CSS
+      const r = el.getBoundingClientRect(), width = Math.min(960, innerWidth - 32)
+      const left = Math.max(16, Math.min(align === 'end' ? r.right - width : r.left, innerWidth - width - 16))
+      const below = innerHeight - r.bottom > 380 || r.top < innerHeight - r.bottom // đủ chỗ phía dưới thì mở xuống, không thì mở lên
+      const ox = r.left + r.width / 2 - left
+      setPos(below
+        ? { left, width, top: r.bottom + 10, maxHeight: `calc(100vh - ${r.bottom + 34}px)`, transformOrigin: `${ox}px 0` }
+        : { left, width, top: 'auto', bottom: innerHeight - r.top + 10, maxHeight: `calc(100vh - ${innerHeight - r.top + 34}px)`, transformOrigin: `${ox}px 100%` })
+    }
+    measure()
+    addEventListener('resize', measure)
+    addEventListener('scroll', measure, true)
+    return () => { removeEventListener('resize', measure); removeEventListener('scroll', measure, true) }
+  }, [open, mounted, align, anchor])
+  if (!open && !mounted) return null
+  return createPortal(
+    <div className={`panel${open ? '' : ' out'}`} data-pop={id} style={pos}>
+      <FilterBody t={t} enabled={open} tab={tab} onTab={setTab} type={type} onType={(v) => onChange({ type: v })}
+        isOn={(slug) => base.kind === tab && base.slug === slug}
+        onPick={(slug, label) => onChange({ base: { kind: tab, slug, label: tab === 'list' ? '' : label } })}
+        foot={<><div>{lead}</div><div className="row-gap" style={{ gap: 10 }}>{children}</div></>} />
+    </div>,
+    document.body,
+  )
+}
+
+const SHELF_SUB: Record<string, 'updatedSub' | 'cinemaSub'> = { 'phim-moi-cap-nhat': 'updatedSub', 'phim-chieu-rap': 'cinemaSub' }
+
+/** Một hàng phim ở trang chủ tìm kiếm, theo cấu hình người dùng (bộ lọc nền + loại phim); nút chỉnh mở ShelfEditor ngay dưới tiêu đề. */
+function Shelf({ cfg, t }: { cfg: ShelfCfg; t: T }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const { base, type } = cfg
+  const gear = useRef<HTMLButtonElement>(null)
+  const [draft, setDraft] = useState({ base, type })
+  const toggle = () => { if (!open) setDraft({ base, type }); setOpen(!open) }
+  const q = useQuery({
+    queryKey: ['shelf', base.kind, base.slug, type],
+    queryFn: () => fetchResults({ q: '', base, type, year: null }, 1, ROW_MAX, qc),
+  })
+  // danh-sach/* không lọc được theo loại phim ở API nên lọc ở đây
+  const staged = useStaged(`${base.kind}:${base.slug}:${type}`, q.data && (q.data.items ?? []).filter((i) => !type || itemType(i) === type).slice(0, ROW_MAX))
+  const items = staged.shown ?? []
+  const title = baseLabel(base, t) + (type ? ` · ${t(kindKey(type))}` : '')
+  const sub = !type && SHELF_SUB[base.slug] ? t(SHELF_SUB[base.slug]) : ''
+  const more = `/tim-kiem?${toParams({ q: '', base, type, year: null })}`
   return (
     <section>
       <div className="section-head" style={{ marginBottom: 20 }}>
-        <div className="section-title"><h2 className="h2">{title}</h2><span className="count">{sub}</span></div>
-        <Link to={more} className="btn small">{t('seeAll')}</Link>
+        <div className="section-title"><h2 className="h2">{title}</h2>{sub && <span className="count">{sub}</span>}</div>
+        <div className="row-gap">
+          <button ref={gear} data-pop={cfg.id} type="button" className={`btn small ico${open ? ' on' : ''}`} aria-pressed={open} aria-label={t('shelfEdit')} title={t('shelfEdit')} onClick={toggle}><SettingsIcon size={16} /></button>
+          <Link to={more} className="btn small">{t('seeAll')}</Link>
+        </div>
       </div>
-      <Rail n={items.length}>
-        {items.map((m, i) => {
-          const k = itemType(m)
-          return <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
-        })}
-      </Rail>
+      <ShelfPopup id={cfg.id} anchor={gear} align="end" open={open} onClose={() => setOpen(false)} base={draft.base} type={draft.type} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}
+        lead={<button type="button" className="btn small danger" onClick={() => removeShelf(cfg.id)}>{t('shelfRemove')}</button>}>
+        <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setOpen(false)}>{t('cancel')}</button>
+        <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => { updateShelf(cfg.id, draft); setOpen(false) }}>{t('apply')}</button>
+      </ShelfPopup>
+      <StageView phase={staged.phase} skeleton={<div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>}>
+        {items.length ? (
+          <Rail n={items.length}>
+            {items.map((m, i) => {
+              const k = itemType(m)
+              return <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
+            })}
+          </Rail>
+        ) : <p className="muted">{t('shelfEmpty')}</p>}
+      </StageView>
     </section>
+  )
+}
+
+/**
+ * Các hàng phim theo cấu hình. Thêm hàng: trong lúc chọn bộ lọc ở pop-up, cuối danh sách có một hàng skeleton đứng yên (theo bộ lọc đang chọn);
+ * bấm Thêm thì hàng thật thế đúng chỗ đó, skeleton bắt đầu chuyển động rồi phim hiện ra như khi tìm kiếm. Xoá hàng thì khép lại.
+ */
+function Shelves({ t }: { t: T }) {
+  const shelves = useShelves()
+  const rows = useLingerList(shelves, 400, (s) => s.id, true)
+  const initial = useRef(new Set(shelves.map((s) => s.id))) // có sẵn từ lúc vào trang (hoặc vừa thay chỗ hàng nháp) → không animation mở
+  const [adding, setAdding] = useState(false)
+  const addBtn = useRef<HTMLButtonElement>(null)
+  const [draft, setDraft] = useState<Pick<ShelfCfg, 'base' | 'type'>>({ base: { kind: 'list', slug: LISTS[1].slug, label: '' }, type: null })
+  const [pending, setPending] = useState(false) // hàng nháp còn trên màn hình (kể cả lúc đang khép lại khi Huỷ)
+  useEffect(() => {
+    if (adding) return setPending(true)
+    const id = setTimeout(() => setPending(false), 400)
+    return () => clearTimeout(id)
+  }, [adding])
+  const confirm = () => {
+    initial.current.add(addShelf(draft.base, draft.type))
+    setPending(false)
+    setAdding(false)
+  }
+  return (
+    <>
+      {rows.map(({ item, leaving }) => (
+        <Reveal key={item.id} skip={initial.current.has(item.id)} leaving={leaving}>
+          <Shelf cfg={item} t={t} />
+        </Reveal>
+      ))}
+      {pending && (
+        <Reveal skip={false} leaving={!adding}>
+          <section>
+            <div className="section-head" style={{ marginBottom: 20 }}>
+              <div className="section-title"><h2 className="h2">{baseLabel(draft.base, t) + (draft.type ? ` · ${t(kindKey(draft.type))}` : '')}</h2></div>
+            </div>
+            <div className="grid sec still"><Skeletons n={ROW_MAX} label={t('loading')} /></div>
+          </section>
+        </Reveal>
+      )}
+      <button ref={addBtn} data-pop="add-shelf" type="button" className={`btn tall add-shelf${adding ? ' on' : ''}`} aria-expanded={adding} onClick={() => setAdding(!adding)}><PlusIcon size={16} />{t('shelfAdd')}</button>
+      <ShelfPopup id="add-shelf" anchor={addBtn} align="start" open={adding} onClose={() => setAdding(false)} base={draft.base} type={draft.type} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}>
+        <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setAdding(false)}>{t('cancel')}</button>
+        <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={confirm}>{t('shelfConfirm')}</button>
+      </ShelfPopup>
+    </>
   )
 }
 
@@ -272,7 +491,7 @@ export default function Search() {
   // Năm đổi từ ngoài (mở lại panel, Huỷ, xoá chip) thì ô nhập theo
   useEffect(() => { if (draft.year) setYrText(draft.year); else setYrText((v) => (v.length === 4 ? '' : v)) }, [draft.year])
   // Giữ panel trong DOM thêm 280ms sau khi đóng để chạy animation thoát (khớp .panel.out trong styles.css).
-  const [mounted, setMounted] = useState(false)
+  const mounted = usePopup(panel, () => { setDraft(applied); setPanel(false) }, '.panel, .filter-btn') // Bấm ra ngoài hoặc Esc = Huỷ (bỏ bản nháp); nút Bộ lọc tự bật/tắt nên bỏ qua
   // Desktop: panel dài từ mép trái ô tìm tới mép phải nút Bộ lọc (đo từ header; mobile ẩn ô này nên không áp dụng).
   const [span, setSpan] = useState<{ left: number; width: number; top: number; ox: number; tab: number } | null>(null)
   useLayoutEffect(() => {
@@ -288,21 +507,6 @@ export default function Search() {
     addEventListener('resize', measure)
     return () => removeEventListener('resize', measure)
   }, [panel, mounted])
-  // Bấm ra ngoài hoặc Esc = Huỷ (bỏ bản nháp); nút Bộ lọc tự bật/tắt nên bỏ qua
-  useEffect(() => {
-    if (!panel) return
-    const close = () => { setDraft(applied); setPanel(false) }
-    const down = (e: PointerEvent) => { if (!(e.target as Element).closest('.panel, .filter-btn')) close() }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    document.addEventListener('pointerdown', down)
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
-  }, [panel, applied])
-  useEffect(() => {
-    if (panel) return setMounted(true)
-    const id = setTimeout(() => setMounted(false), 280)
-    return () => clearTimeout(id)
-  }, [panel])
   const [tab, setTab] = useState<Tab>('genre')
   const spKey = sp.toString()
   // Giữ nguyên ô đang gõ nếu chỉ khác khoảng trắng đầu/cuối (URL luôn lưu từ khoá đã trim), tránh nuốt dấu cách giữa lúc gõ.
@@ -337,12 +541,6 @@ export default function Search() {
     enabled: hasApplied,
     placeholderData: (prev) => prev,
   })
-  const opts = useQuery({
-    queryKey: [tab],
-    queryFn: tab === 'genre' ? genres : countries,
-    enabled: panel && tab !== 'list',
-    staleTime: Infinity,
-  })
 
   const commit = (f: Filters) => {
     setSp(toParams(f))
@@ -359,19 +557,14 @@ export default function Search() {
   const clearAll = () => { setDraft({ q: '', base: null, type: null, year: null }); setSp(new URLSearchParams()) }
 
   // Trong một trang: năm mới nhất trước, cùng năm thì điểm cao trước (API không hỗ trợ sắp xếp, nên chỉ sắp trong trang đang xem).
-  const items = (results.data?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
+  // Dữ liệu hiển thị đi qua useStaged: hiện cái cũ nhoè dần → skeleton → cái mới (placeholderData chỉ giữ cái cũ trong lúc tải, không đưa ra màn hình)
+  const staged = useStaged(hasApplied ? `${spKey}|${size}` : '', results.data && !results.isPlaceholderData ? results.data : undefined)
+  const pageData = staged.shown
+  const items = (pageData?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
     .sort((a, b) => (b.year || 0) - (a.year || 0) || +(b.tmdb?.vote_average ?? 0) - +(a.tmdb?.vote_average ?? 0))
-  const pg = results.data?.pagination
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'genre', label: t('tabGenre') },
-    { id: 'country', label: t('tabCountry') },
-    { id: 'list', label: t('tabList') },
-  ]
-  const options: { slug: string; label: string }[] = tab === 'list'
-    ? LISTS.map((l) => ({ slug: l.slug, label: t(l.label) }))
-    : (opts.data ?? []).map((o) => ({ slug: o.slug, label: o.name }))
+  const pg = pageData?.pagination
   const draftCount = (draft.q.trim() ? 1 : 0) + (draft.base ? 1 : 0) + (draft.type ? 1 : 0) + (draft.year && yearOk(draft) ? 1 : 0)
-  const empty = results.data && items.length === 0
+  const empty = pageData && items.length === 0
   // Đưa phân trang lên Header (thanh nổi ở desktop, nằm trong thanh nav ở mobile).
   useEffect(() => {
     // Chỉ cho chọn tới cỡ đầu tiên chứa hết kết quả (hơn nữa chỉ tốn thêm lần gọi API mà không đổi gì); vẫn hiện khi chỉ có 1 trang để đổi cỡ lại được.
@@ -427,35 +620,10 @@ export default function Search() {
 
         {(panel || mounted) && (
           <div className={`panel${panel ? '' : ' out'}`} style={span ? { left: span.left, width: span.width, top: span.top, maxHeight: `calc(100vh - ${span.top + 24}px)`, transformOrigin: `${span.ox}px 0`, ['--tab-w' as string]: `${span.tab}px` } : undefined}>
-            <div>
-              <div className="chips tabs">
-                {tabs.map((x) => (
-                  <button key={x.id} type="button" className={`btn tabbtn ${x.id}${tab === x.id ? ' on' : ''}`} onClick={() => setTab(x.id)}>
-                    {x.label}
-                  </button>
-                ))}
-              </div>
-              <div className="opts" role="group" aria-label={tabs.find((x) => x.id === tab)!.label}>
-                {opts.isLoading && tab !== 'list' && <span className="muted">{t('loading')}</span>}
-                {opts.isError && <button type="button" className="btn small" onClick={() => opts.refetch()}>{t('retry')}</button>}
-                {options.map((o) => {
-                  const on = draft.base?.kind === tab && draft.base.slug === o.slug
-                  return (
-                    <button key={o.slug} type="button" className={`opt ${tab}${on ? ' on' : ''}`} aria-pressed={on}
-                      onClick={() => patch(on ? { base: null } : { base: { kind: tab, slug: o.slug, label: o.label }, q: '' })}>
-                      <span className="opt-l">{o.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div className="extra-sec">
-              <div className="type-sec">
-                <div className="step">{t('typeLabel')}</div>
-                <TypeSwitch value={draft.type} onChange={(v) => patch({ type: v })} label={t('typeLabel')}
-                  items={[{ v: null, label: t('all') }, ...(['series', 'single'] as const).map((k) => ({ v: k, label: t(kindKey(k)) }))]} />
-              </div>
+            <FilterBody t={t} enabled={panel} tab={tab} onTab={setTab} type={draft.type} onType={(v) => patch({ type: v })}
+              isOn={(slug) => draft.base?.kind === tab && draft.base.slug === slug}
+              onPick={(slug, label, wasOn) => patch(wasOn ? { base: null } : { base: { kind: tab, slug, label }, q: '' })}
+              extra={
               <div className="year-sec">
                 <label className="step" htmlFor="year-input">{t('yearLabel')}</label>
                 <div className="yr-field">
@@ -475,15 +643,14 @@ export default function Search() {
                 </div>
                 <p className="muted year-hint">{t('yearHint')}</p>
               </div>
-            </div>
-
-            <div className="panel-foot">
+              }
+              foot={<>
               <div className="chips foot-chips"><ActiveChips f={draft} set={patch} t={t} /></div>
               <div className="row-gap" style={{ gap: 10 }}>
                 <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => { setDraft(applied); setPanel(false) }}>{t('cancel')}</button>
                 <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => commit(draft)}>{t('apply')}{draftCount > 0 && <span className="m-only">&nbsp;({draftCount})</span>}</button>
               </div>
-            </div>
+              </>} />
           </div>
         )}
       </section>
@@ -494,6 +661,7 @@ export default function Search() {
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <QueryState loading={false} error={results.isError} retry={() => results.refetch()} />
             {clientType && items.length > 0 && <p className="count">{t('typeFilterNote')}</p>}
+            <StageView phase={staged.phase} skeleton={<div className="grid big"><Skeletons n={Math.min(size, 12)} label={t('loading')} /></div>}>
             {empty ? (
               <div className="noresult">
                 <h1>{kw ? t('noResultsTitleQ', { q: kw }) : t('noResultsTitle')}</h1>
@@ -505,10 +673,8 @@ export default function Search() {
                   <button type="button" className="btn tall" onClick={() => { setTab('genre'); setPanel(true) }}>{t('browseGenres')}</button>
                 </div>
               </div>
-            ) : results.isLoading ? (
-              <div className="grid big"><Skeletons n={Math.min(size, 12)} label={t('loading')} /></div>
-            ) : results.data && (
-              <div className="grid big" style={{ opacity: results.isPlaceholderData ? .5 : 1 }}>
+            ) : (
+              <div className="grid big">
                 {items.map((m, i) => {
                   const vote = +(m.tmdb?.vote_average ?? 0)
                   return (
@@ -518,12 +684,12 @@ export default function Search() {
                 })}
               </div>
             )}
+            </StageView>
           </section>
         ) : (
           <div className="search-sections">
             <SavedRow saved={saved} skip={hadSaved.current} t={t} />
-            <Shelf slug="phim-moi-cap-nhat" title={t('listUpdated')} sub={t('updatedSub')} t={t} />
-            <Shelf slug="phim-chieu-rap" title={t('listCinema')} sub={t('cinemaSub')} t={t} />
+            <Shelves t={t} />
           </div>
         )}</Swap>
       </div>

@@ -22,3 +22,6 @@ export const CinemaIcon = mk(<><rect x="3" y="5" width="18" height="12" rx="2" /
 export const ShrinkIcon = mk(<path d="M4 14h6v6M10 14l-7 7M20 10h-6V4M14 10l7-7" />)
 export const ListIcon = mk(<path d="M5 6h14M5 12h14M5 18h9" />)
 export const FilmIcon = mk(<><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M3 11h18M8 7l-2-4M14 7l-2-4M20 7l-2-4" /></>)
+
+export const SettingsIcon = mk(<><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>)
+export const PlusIcon = mk(<path d="M12 5v14M5 12h14" />)
