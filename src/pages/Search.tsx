@@ -87,9 +87,28 @@ function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Part
 }
 
 /** Hàng phim gợi ý ở trạng thái chưa tìm: lấy trang 1 của một danh sách có sẵn của API. */
+/** Số cột đang hiện của một `.grid.sec` (auto-fill), để hàng phim lấp đầy chiều ngang. Mobile (hàng cuộn ngang, không phải grid) thì dùng `fallback`. */
+function useCols(fallback = 6): [(el: HTMLElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  const [cols, setCols] = useState(fallback)
+  useEffect(() => {
+    if (!el) return
+    const measure = () => {
+      const cs = getComputedStyle(el)
+      setCols(cs.display === 'grid' ? cs.gridTemplateColumns.split(' ').length : fallback)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [el, fallback])
+  return [setEl, cols]
+}
+
 function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: string; t: T }) {
   const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
-  const items = (q.data?.items ?? []).slice(0, 6)
+  const [gridRef, cols] = useCols()
+  const items = (q.data?.items ?? []).slice(0, cols)
   if (!items.length) return null
   const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null, year: null })}`
   return (
@@ -98,7 +117,7 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
         <div className="section-title"><h2 className="h2">{title}</h2><span className="count">{sub}</span></div>
         <Link to={more} className="btn small">{t('seeAll')}</Link>
       </div>
-      <div className="grid sec">
+      <div className="grid sec" ref={gridRef}>
         {items.map((m) => {
           const k = itemType(m)
           return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
@@ -153,6 +172,7 @@ function fetchResults(f: Filters, page: number, size: number, qc: QueryClient): 
 export default function Search() {
   const { t } = useT()
   const saved = unwatched(useLibrary())
+  const [savedGridRef, savedCols] = useCols()
   const [sp, setSp] = useSearchParams()
   const applied = fromParams(sp)
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
@@ -272,10 +292,11 @@ export default function Search() {
       sizes.push({ n, pages: Math.ceil(totalItems / n) })
       if (n >= totalItems) break
     }
-    setPager(pg && totalItems > SIZES[0] && !empty
+    // hasApplied: placeholderData giữ kết quả cũ sau khi xoá tìm kiếm, không có cờ này thanh phân trang còn kẹt ở trang chủ tìm kiếm.
+    setPager(hasApplied && pg && totalItems > SIZES[0] && !empty
       ? { page, total: Math.max(pg.totalPages, 1), count: items.length, all: clientType ? items.length : totalItems, go: goPage, size, sizes, setSize }
       : null)
-  }, [pg?.totalPages, pg?.totalItems, page, items.length, empty, spKey, size, mobile]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasApplied, pg?.totalPages, pg?.totalItems, page, items.length, empty, spKey, size, mobile]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setPager(null), [])
   const focusInput = () => [...document.querySelectorAll<HTMLInputElement>('.sb-input')].find((i) => i.offsetParent)?.focus()
 
@@ -412,10 +433,10 @@ export default function Search() {
               <section>
                 <div className="section-head" style={{ marginBottom: 20 }}>
                   <div className="section-title"><h2 className="h2">{t('savedTitle')}</h2><span className="count">{t(saved.length === 1 ? 'nMovies1' : 'nMovies', { n: saved.length })}</span></div>
-                  <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>
+                  {saved.length > savedCols && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
                 </div>
-                <div className="grid sec">
-                  {saved.slice(0, 6).map((m) => (
+                <div className="grid sec" ref={savedGridRef}>
+                  {saved.slice(0, savedCols).map((m) => (
                     <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} />
                   ))}
                 </div>
