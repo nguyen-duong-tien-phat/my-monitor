@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
 import { QueryState } from '../components/State'
-import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, SearchIcon, TagIcon } from '../components/Icons'
+import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, NextIcon, PrevIcon, SearchIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
 import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type Item, type MovieType, type Page } from '../api/movies'
 import { unwatched, useLibrary, type Entry, type Recent } from '../store/library'
@@ -87,28 +87,37 @@ function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Part
 }
 
 /** Hàng phim gợi ý ở trạng thái chưa tìm: lấy trang 1 của một danh sách có sẵn của API. */
-/** Số cột đang hiện của một `.grid.sec` (auto-fill), để hàng phim lấp đầy chiều ngang. Mobile (hàng cuộn ngang, không phải grid) thì dùng `fallback`. */
-function useCols(fallback = 6): [(el: HTMLElement | null) => void, number] {
-  const [el, setEl] = useState<HTMLElement | null>(null)
-  const [cols, setCols] = useState(fallback)
+/** Số phim tối đa mỗi hàng ở trang chủ tìm kiếm; hàng luôn một dòng, thừa chiều ngang thì cuộn. */
+const ROW_MAX = 10
+
+/** Hàng cuộn ngang, không thanh cuộn: mũi tên hiện ở mép còn nội dung để cuộn tới (vuốt/trackpad vẫn dùng được). */
+function Rail({ n, children }: { n: number; children: ReactNode }) {
+  const { t } = useT()
+  const ref = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState({ l: false, r: false })
+  const update = () => {
+    const el = ref.current
+    if (el) setEdge({ l: el.scrollLeft > 4, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 })
+  }
   useEffect(() => {
-    if (!el) return
-    const measure = () => {
-      const cs = getComputedStyle(el)
-      setCols(cs.display === 'grid' ? cs.gridTemplateColumns.split(' ').length : fallback)
-    }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(ref.current!)
     return () => ro.disconnect()
-  }, [el, fallback])
-  return [setEl, cols]
+  }, [n])
+  const go = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: 'smooth' })
+  return (
+    <div className="rail">
+      <div className="grid sec" ref={ref} onScroll={update}>{children}</div>
+      {edge.l && <button type="button" className="rail-btn l" aria-label={t('scrollPrev')} onClick={() => go(-1)}><PrevIcon size={16} /></button>}
+      {edge.r && <button type="button" className="rail-btn r" aria-label={t('scrollNext')} onClick={() => go(1)}><NextIcon size={16} /></button>}
+    </div>
+  )
 }
 
 function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: string; t: T }) {
   const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
-  const [gridRef, cols] = useCols()
-  const items = (q.data?.items ?? []).slice(0, cols)
+  const items = (q.data?.items ?? []).slice(0, ROW_MAX)
   if (!items.length) return null
   const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null, year: null })}`
   return (
@@ -117,12 +126,12 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
         <div className="section-title"><h2 className="h2">{title}</h2><span className="count">{sub}</span></div>
         <Link to={more} className="btn small">{t('seeAll')}</Link>
       </div>
-      <div className="grid sec" ref={gridRef}>
+      <Rail n={items.length}>
         {items.map((m) => {
           const k = itemType(m)
           return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
         })}
-      </div>
+      </Rail>
     </section>
   )
 }
@@ -172,7 +181,6 @@ function fetchResults(f: Filters, page: number, size: number, qc: QueryClient): 
 export default function Search() {
   const { t } = useT()
   const saved = unwatched(useLibrary())
-  const [savedGridRef, savedCols] = useCols()
   const [sp, setSp] = useSearchParams()
   const applied = fromParams(sp)
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
@@ -433,13 +441,13 @@ export default function Search() {
               <section>
                 <div className="section-head" style={{ marginBottom: 20 }}>
                   <div className="section-title"><h2 className="h2">{t('savedTitle')}</h2><span className="count">{t(saved.length === 1 ? 'nMovies1' : 'nMovies', { n: saved.length })}</span></div>
-                  {saved.length > savedCols && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
+                  {saved.length > ROW_MAX && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
                 </div>
-                <div className="grid sec" ref={savedGridRef}>
-                  {saved.slice(0, savedCols).map((m) => (
+                <Rail n={Math.min(saved.length, ROW_MAX)}>
+                  {saved.slice(0, ROW_MAX).map((m) => (
                     <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} />
                   ))}
-                </div>
+                </Rail>
               </section>
             )}
             <Shelf slug="phim-moi-cap-nhat" title={t('listUpdated')} sub={t('updatedSub')} t={t} />

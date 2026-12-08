@@ -25,6 +25,8 @@ export const vi = {
   watchLater: 'Để coi sau',
   watchLaterSaved: 'Đã để coi sau',
   seeAll: 'Xem tất cả',
+  scrollPrev: 'Cuộn sang trái',
+  scrollNext: 'Cuộn sang phải',
   updatedSub: 'Vừa lên tập mới',
   cinemaSub: 'Phim chiếu rạp mới',
 
