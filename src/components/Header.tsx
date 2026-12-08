@@ -6,11 +6,11 @@ import { HomeIcon, NextIcon, PrevIcon, SearchIcon, UserIcon } from './Icons'
 import { usePager } from '../store/pager'
 import type { ReactNode } from 'react'
 
-interface Pill { x: number; w: number; on: boolean }
+interface Pill { x: number; w: number; on: boolean; snap?: boolean }
 /** Mỗi trang tự render một Header mới, nên nhớ vị trí viên thuốc ở đây để nó trượt từ chỗ cũ sang chỗ mới. */
 let last: Pill = { x: 0, w: 0, on: false }
-/** Mục nav đang mở nhãn ở Header trước: Header mới mount với nhãn đó, rồi mới mở nhãn mục đang chọn để có animation. */
-let lastOpen = ''
+/** Header mount lại ở mỗi trang nên nhớ ở đây viên thuốc đang đứng ở mục nào (`lastAt`) và mục nào đang mở nhãn (`lastExp`); -1 là chưa có / đang thu. */
+let lastAt = -1, lastExp = -1
 
 /** Dãy số trang rút gọn, luôn tối đa 7 ô: 1 2 3 4 5 … N / 1 … c-1 c c+1 … N / 1 … N-4 … N */
 function pageSeq(cur: number, total: number): (number | '…')[] {
@@ -147,7 +147,7 @@ function PagerBar() {
 }
 
 /** `center`: nội dung chèn giữa logo và nav (ô tìm kiếm của trang Tìm phim, chỉ hiện ở desktop). `sub`: hàng cố định dưới thanh header (chip bộ lọc + số kết quả, chỉ desktop). */
-export default function Header({ center, sub }: { center?: ReactNode; sub?: ReactNode }) {
+export default function Header({ center, sub, logo = true }: { center?: ReactNode; sub?: ReactNode; logo?: boolean }) {
   const { t } = useT()
   const { pathname } = useLocation()
   // Kính chỉ hiện khi đã cuộn (có nội dung trôi dưới header); ở đầu trang chỉ có nền thì để trong suốt cho khỏi trông đục.
@@ -158,31 +158,50 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
     addEventListener('scroll', on, { passive: true })
     return () => removeEventListener('scroll', on)
   }, [])
+  const links = [
+    { to: '/', end: true, icon: <HomeIcon />, label: t('navHome') },
+    { to: '/tim-kiem', end: false, icon: <SearchIcon />, label: t('navSearch') },
+    { to: '/cua-toi', end: false, icon: <UserIcon />, label: t('navMine') },
+  ]
   const nav = useRef<HTMLElement>(null)
   const [pill, setPill] = useState<Pill>(last)
-  const [open, setOpen] = useState(lastOpen)
+  // Chuỗi chuyển mục: (1) nhãn mục cũ tắt, viên thuốc co về icon, (2) viên thuốc (cỡ icon) chạy sang mục mới, (3) nở ra thành nhãn.
+  // Bề rộng nút đổi tức thì (CSS), chỉ viên thuốc và nhãn có transition nên không có layout nào bị animate (đỡ giật).
+  const [at, setAt] = useState(lastAt)
+  const [exp, setExp] = useState(lastExp)
+  const idx = links.findIndex((l) => (l.end ? pathname === l.to : pathname.startsWith(l.to)))
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => {
+    timers.current.forEach(clearTimeout); timers.current = []
+    const later = (fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)) }
+    const to = (a: number, e: number) => { lastAt = a; lastExp = e; setAt(a); setExp(e) }
+    if (idx < 0) { lastAt = lastExp = -1; setAt(-1); setExp(-1); return } // trang xem phim: không mục nào sáng, viên thuốc tắt hẳn
+    if (lastAt < 0) { to(idx, idx); return } // viên thuốc đang tắt: chỉ hiện ra ở mục mới, không chạy chuỗi di chuyển
+    if (matchMedia('(max-width: 640px), (prefers-reduced-motion: reduce)').matches) { to(idx, idx); return }
+    if (lastAt === idx && lastExp === idx) return
+    lastExp = -1; setExp(-1)
+    later(() => { lastAt = idx; setAt(idx); later(() => { lastExp = idx; setExp(idx) }, 520) }, lastAt === idx || lastAt < 0 ? 0 : 260)
+    return () => timers.current.forEach(clearTimeout)
+  }, [idx]) // eslint-disable-line react-hooks/exhaustive-deps
   const measure = () => {
-    const a = nav.current?.querySelector<HTMLElement>('.navlink.active')
-    last = a ? { x: a.offsetLeft, w: a.offsetWidth, on: true } : { ...last, on: false }
+    nav.current?.querySelectorAll<HTMLElement>('.navlink').forEach((l) => l.style.setProperty('--lw', `${Math.ceil(l.querySelector('span')!.getBoundingClientRect().width)}px`))
+    const a = nav.current?.querySelector<HTMLElement>('.navlink.at')
+    // Bề rộng nút đang animate nên đọc offsetWidth giữa chừng sẽ sai: lấy bề rộng đích (mở: 54px đệm/icon/khoảng cách + nhãn; thu: 38px) để viên thuốc co/nở cùng lúc với nút. Mục phía trước đã thu hẹp xong trước khi viên thuốc chạy (260ms > .25s), nên offsetLeft đúng.
+    const wide = !matchMedia('(max-width: 640px)').matches
+    const fin = a && wide ? (a.classList.contains('open') ? 54 + parseFloat(a.style.getPropertyValue('--lw')) : 38) : a?.offsetWidth
+    last = a ? { x: a.offsetLeft, w: fin!, on: true, snap: !last.on } : { ...last, on: false, snap: false }
     setPill(last)
   }
   useLayoutEffect(() => {
     void nav.current?.offsetWidth // chốt style cũ trước khi đổi để transition chạy
     measure()
-    lastOpen = links.find((l) => (l.end ? pathname === l.to : pathname.startsWith(l.to)))?.to ?? ''
-    setOpen(lastOpen)
-  }, [pathname])
+  }, [at, exp, idx])
   // Đổi cỡ màn (desktop ⇄ mobile) làm đổi kích thước nút nav, đo lại để viên thuốc không bị lệch.
   useLayoutEffect(() => {
     const ro = new ResizeObserver(measure)
     ro.observe(nav.current!)
     return () => ro.disconnect()
   }, [])
-  const links = [
-    { to: '/', end: true, icon: <HomeIcon />, label: t('navHome') },
-    { to: '/tim-kiem', end: false, icon: <SearchIcon />, label: t('navSearch') },
-    { to: '/cua-toi', end: false, icon: <UserIcon />, label: t('navMine') },
-  ]
   const pg = usePager()
   const pagerOn = !!pg
   // Độ rộng thanh mobile theo số nút trang thật (2 mũi tên + các số + đệm); giữ lại giá trị cũ lúc thanh phân trang đang thu vào
@@ -192,22 +211,22 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
   return (
     <header className={`header${stuck ? ' stuck' : ''}`}>
       <div className="header-main">
-      <Link to="/" className="logo" aria-label={t('appName')} title={t('appName')}>
+      {logo && <Link to="/" className="logo" aria-label={t('appName')} title={t('appName')}>
         <svg aria-hidden="true" width="40" height="28" viewBox="5.5 13.5 53 37" fill="none" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M8 30V24a8 8 0 0 1 16 0V30M24 24a8 8 0 0 1 16 0V30M40 24a8 8 0 0 1 16 0V30" stroke="#D8AE7E" />
           <path d="M8 34V40a8 8 0 0 0 16 0V34M24 40a8 8 0 0 0 16 0V34M40 40a8 8 0 0 0 16 0V34" stroke="#9A6236" />
         </svg>
         {!center && <span className="logo-text">{t('appName')}</span>}
-      </Link>
+      </Link>}
       {center && <div className="header-center">{center}</div>}
       <div className={`header-right${pagerOn ? ' has-pager' : ''}`} style={{ ['--pw' as string]: `${pw}px` }}>
         <PagerBar />
         <div className="hr-row">
         <nav className="mainnav" aria-label={t('mainNav')} ref={nav}>
-          <span className="navpill" aria-hidden="true" style={{ transform: `translateX(${pill.x}px)`, width: pill.w, opacity: pill.on ? 1 : 0 }} />
-          {links.map((l) => (
+          <span className={`navpill${exp >= 0 && exp === at ? ' grow' : ''}`} aria-hidden="true" style={{ transform: `translateX(${pill.x}px)`, width: pill.w, opacity: pill.on ? 1 : 0, ...(pill.snap && { transition: 'opacity .35s' }) }} />
+          {links.map((l, k) => (
             <NavLink key={l.to} to={l.to} end={l.end} aria-label={l.label} title={l.label}
-              className={({ isActive }) => `navlink${isActive ? ' active' : ''}${open === l.to ? ' open' : ''}`}>
+              className={`navlink${idx >= 0 && at === k ? ' at' : ''}${exp === k ? ' open' : ''}`}>
               {l.icon}<span>{l.label}</span>
             </NavLink>
           ))}

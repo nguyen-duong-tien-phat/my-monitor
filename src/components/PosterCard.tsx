@@ -4,6 +4,7 @@ import { titles, useT } from '../i18n'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
 import { BookmarkIcon, CloseIcon } from './Icons'
 import HoverInfo from './HoverInfo'
+import { launchFlight } from './flight'
 
 interface Props {
   to: string
@@ -42,7 +43,7 @@ export default function PosterCard({ to, thumb, name, origin, sub, detail, showA
       onMouseMove={(e) => { cur.current = { x: e.clientX, y: e.clientY }; if (pos) setPos(cur.current) }}
       onMouseLeave={() => { clearTimeout(timer.current); setPos(null) }}>
       {pos && slug && <HoverInfo slug={slug} name={name} origin={origin} x={pos.x} y={pos.y} />}
-      <Link to={to}>
+      <Link to={to} onClick={slug ? (e) => launchFlight(e.currentTarget.querySelector('img')) : undefined}>
         <div className="frame"><span className="warp"><img src={thumb} alt={title.main} loading="lazy" /></span></div>
         <b>{title.main}</b>
         {showAltTitle && title.sub && <small>{title.sub}</small>}

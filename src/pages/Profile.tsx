@@ -13,9 +13,10 @@ export default function Profile() {
   const lib = useLibrary()
   const { history } = lib
   const saved = unwatched(lib)
-  const boot = useBoot(2600) // dữ liệu lấy từ localStorage nên có ngay: vẫn cho skeleton chạy trọn một lượt
+  const boot = useBoot(900) // dữ liệu lấy từ localStorage nên có ngay: skeleton chỉ lướt qua một nhịp ngắn, không chờ chạy hết
   const savedList = useLingerList(saved, 340, (m) => m.slug)
   const histList = useLingerList(history, 340, (h) => h.slug)
+  const hasHist = histList.length > 0 // chưa xem gì thì ẩn cả cột "Đã coi" (và tab của nó ở mobile)
   const [tab, setTab] = useState<'saved' | 'hist'>('saved') // chỉ dùng ở mobile: hai cột xếp thành hai tab
 
   const meta = (h: Hist) => {
@@ -27,21 +28,18 @@ export default function Profile() {
 
   return (
     <div className={`fit-page${boot ? ' booting' : ''}`}>
-      <Header />
-      <div className="page-title boot-in">
-        <div className="section-title">
-          <h1 className="h2" style={{ fontSize: 'clamp(28px, 5vh, 40px)' }}>{t('mineTitle')}</h1>
-          <span className="muted">{t('mineSub')}</span>
-        </div>
+      <Header center={<div className="header-title"><h1 className="h2">{t('mineTitle')}</h1><span className="muted">{t('mineSub')}</span></div>} />
+      <div className="page-title boot-in"> {/* chỉ mobile: ở desktop tiêu đề nằm trên header */}
+        <div className="section-title"><div className="h2" style={{ fontSize: 'clamp(28px, 5vh, 40px)' }}>{t('mineTitle')}</div></div>
       </div>
 
-      <div className="mine-tabs" role="tablist">
+      {hasHist && <div className="mine-tabs" role="tablist">
         {([['saved', t('savedTitle')], ['hist', t('watchedTitle')]] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
         ))}
-      </div>
+      </div>}
 
-      <main className={`mine t-${tab}`}>
+      <main className={`mine t-${hasHist ? tab : 'saved'}${hasHist ? '' : ' solo'}`}>
           <section className="boot-in">
             <div className="section-title">
               <h2 className="h2">{t('savedTitle')}</h2>
@@ -64,7 +62,7 @@ export default function Profile() {
             )}
           </section>
 
-          <section className="boot-in">
+          {hasHist && <section className="boot-in">
             <div className="section-head">
               <h2 className="h2">{t('watchedTitle')}</h2>
               <div className="row-gap" style={{ gap: 8 }}>
@@ -72,7 +70,7 @@ export default function Profile() {
                 {history.length > 0 && <button type="button" className="btn small danger" onClick={clearHistory}>{t('clearAll')}</button>}
               </div>
             </div>
-            {histList.length ? (
+            {(
               <div className="rows scroll-y">
                 {histList.map(({ item: h, leaving }) => {
                   const title = titles(h).main
@@ -98,13 +96,8 @@ export default function Profile() {
                   )
                 })}
               </div>
-            ) : (
-              <div className="empty">
-                <b>{t('noHistTitle')}</b>
-                <p>{t('noHistHint')}</p>
-              </div>
             )}
-          </section>
+          </section>}
 
           <div className="mine-skel" aria-hidden="true">
             <div className="sk-col">

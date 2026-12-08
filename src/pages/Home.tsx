@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
 import { PlayIcon } from '../components/Icons'
+import { launchFlight } from '../components/flight'
 import { formatClock, titles, useT } from '../i18n'
 import { list } from '../api/movies'
 import { unwatched, useLibrary } from '../store/library'
@@ -128,7 +129,7 @@ export default function Home() {
         {hero ? (
           <>
             <section className={`hc${out >= 0 ? ' leaving' : ''}`} aria-label={t('heroResumeSingle')}>
-              <Link to={hero.to} className="hc-art" ref={card} tabIndex={-1} aria-hidden="true">
+              <Link to={hero.to} className="hc-art" ref={card} tabIndex={-1} aria-hidden="true" onClick={(e) => launchFlight(e.currentTarget.querySelector('img'))}>
                 <img src={hero.thumb} alt="" />
               </Link>
               <div className="hc-info" style={{ gridTemplateRows: out >= 0 ? '0fr' : '1fr' }}>

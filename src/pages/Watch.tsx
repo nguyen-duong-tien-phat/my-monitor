@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
@@ -30,9 +30,17 @@ export default function Watch() {
 
   const movie = q.data?.movie
   // Skeleton tải trang chạy trọn một lượt (tối thiểu BOOT_MS) rồi nội dung rõ dần; khung phát (nằm đè lên trang) ẩn theo qua class trên <html>.
-  const bootMin = useBoot(1600)
-  const [revealed, setRevealed] = useState(false)
-  useEffect(() => setRevealed(false), [slug]) // sang phim khác (cùng route) thì chạy lại skeleton
+  // Đã có dữ liệu trong cache lúc vào trang (quay lại phim đã xem) thì bỏ qua skeleton.
+  const cached = useRef(!!q.data)
+  const bootMin = useBoot(cached.current ? 0 : 1600)
+  const [revealed, setRevealed] = useState(cached.current)
+  const seen = useRef(slug)
+  useEffect(() => { // sang phim khác (cùng route) thì chạy lại skeleton, trừ khi phim đó đã có trong cache
+    if (seen.current === slug) return
+    seen.current = slug
+    cached.current = false
+    setRevealed(false)
+  }, [slug])
   useEffect(() => {
     if (!movie || bootMin) return
     const id = requestAnimationFrame(() => setRevealed(true))
@@ -41,7 +49,9 @@ export default function Watch() {
   useEffect(() => {
     const el = document.documentElement
     if (!revealed) { el.classList.add('watch-boot'); return }
-    el.classList.remove('watch-boot'); el.classList.add('watch-reveal')
+    el.classList.remove('watch-boot')
+    if (cached.current) return // vào từ cache (vd. mở lại từ mini): khung phát tự chạy transition, không chồng thêm hiệu ứng hiện
+    el.classList.add('watch-reveal')
     const id = setTimeout(() => el.classList.remove('watch-reveal'), 1000)
     return () => clearTimeout(id)
   }, [revealed])

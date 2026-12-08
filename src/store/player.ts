@@ -27,12 +27,12 @@ let animTimer: ReturnType<typeof setTimeout>
 const animate = (p: Partial<State>) => {
   set({ ...p, anim: true })
   clearTimeout(animTimer)
-  animTimer = setTimeout(() => set({ anim: false }), 450)
+  animTimer = setTimeout(() => set({ anim: false }), 650)
 }
 
 /** Trang xem gọi mỗi khi tập đổi: phát tập này ở khung lớn. Cùng video đang phát thì giữ nguyên lớn/nhỏ. */
 export function play(p: Playing) {
-  if (state.playing?.src === p.src) return set({ playing: p })
+  if (state.playing?.src === p.src) return state.mini ? animate({ playing: p, mini: false }) : set({ playing: p }) // về lại trang xem từ trang khác: mini nở ra có transition
   // video mới luôn chờ người dùng bấm phát (không tự phát khi mở phim/đổi tập)
   if (state.mini) animate({ playing: p, mini: false, started: false, ended: false })
   else set({ playing: p, mini: false, started: false, ended: false })

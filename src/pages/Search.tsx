@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -215,7 +215,7 @@ function Staged<T>({ st, skeleton, render }: { st: StagedState<T>; skeleton: Rea
   return (
     <div className={`stage ${phase}`}>
       {prev !== undefined && <div key="o" className="stage-old" aria-hidden="true" inert>{render(prev)}</div>}
-      {shown !== undefined && phase !== 'skel' && <div key="m" className={`stage-main${prev !== undefined ? ' xf' : ''}`}>{render(shown)}</div>}
+      {shown !== undefined && phase !== 'skel' && <div key="m" className={`stage-main${via === 'xf' ? ' xf' : ''}`} /* theo `via` chứ không theo `prev`: bản cũ gỡ đi giữa chừng mà đổi class thì animation mainin chạy lại, gây chớp */>{render(shown)}</div>}
       {skel && <div key="s" className="stage-skel">{skeleton}</div>}
     </div>
   )
@@ -300,6 +300,33 @@ function FilterBody({ tab, onTab, enabled, isOn, onPick, type, onType, extra, fo
   )
 }
 
+/** Ô nhập năm (4 ô số) dùng chung cho panel bộ lọc ở thanh tìm kiếm và pop-up của hàng phim. `ok`: bộ lọc hiện tại có áp dụng được năm không. */
+function YearSec({ year, ok, onChange, t }: { year: string | null; ok: boolean; onChange: (y: string | null) => void; t: T }) {
+  const [yrText, setYrText] = useState(year ?? '')
+  useEffect(() => { if (year) setYrText(year); else setYrText((v) => (v.length === 4 ? '' : v)) }, [year])
+  return (
+    <div className="year-sec">
+      <label className="step" htmlFor="year-input">{t('yearLabel')}</label>
+      <div className="yr-field">
+        {/* 4 ô số: một input thật (gõ, dán, xoá) phủ lên 4 ô hiển thị. Đủ 4 số trong 1900 → năm nay mới lọc */}
+        <div className={`yr-cells${ok ? '' : ' off'}`}>
+          {[0, 1, 2, 3].map((i) => <span key={i} className={`yr-cell${yrText[i] ? ' f' : ''}${i === yrText.length ? ' cur' : ''}`}>{yrText[i] ?? ''}</span>)}
+          <input id="year-input" className="yr-input" inputMode="numeric" autoComplete="off" maxLength={4} disabled={!ok} value={yrText} aria-label={t('yearLabel')}
+            onChange={(e) => {
+              const v = e.target.value.replace(/\D/g, '')
+              setYrText(v)
+              if (!v) onChange(null)
+              else if (v.length === 4 && +v >= 1900 && +v <= THIS_YEAR) onChange(v)
+              else if (year) onChange(null)
+            }} />
+        </div>
+        {(yrText || year) && <button type="button" className="yr-clear" aria-label={t('removeX', { x: t('yearLabel') })} onClick={() => { setYrText(''); onChange(null) }}><CloseIcon size={12} /></button>}
+      </div>
+      <p className="muted year-hint">{t('yearHint')}</p>
+    </div>
+  )
+}
+
 /** Vòng đời pop-up bộ lọc: giữ mounted thêm chút để chạy animation đóng; bấm ra ngoài (trừ vùng `ignore`) hoặc Esc = Huỷ. */
 function usePopup(open: boolean, cancel: () => void, ignore: string) {
   const [mounted, setMounted] = useState(false)
@@ -320,45 +347,69 @@ function usePopup(open: boolean, cancel: () => void, ignore: string) {
 }
 
 /**
- * Pop-up chọn bộ lọc của một hàng phim: cùng `.panel` (kính, animation mở/đóng, bottom sheet trên mobile) và FilterBody với nút Bộ lọc ở thanh tìm kiếm,
- * mọc ra từ nút `anchor` (nút ⚙ của hàng, hoặc nút Thêm hàng). Chỉ sửa nháp, nút Áp dụng bên dưới mới ghi. Nút mở phải có `data-pop={id}`.
+ * Nút + panel bộ lọc dính liền: `<FilterPop panel={(close) => …}>icon Bộ lọc</FilterPop>` hoặc `<FilterPop …>icon</FilterPop>`.
+ * Panel (portal, kính, animation mở/đóng, bottom sheet trên mobile) mọc ra từ nút; khi mở, nút thành "tai" của panel: cùng kính, đáy nút thông xuống panel.
+ * `align`: mép của panel thẳng hàng với mép phải (`end`) hoặc trái (`start`) của nút; `width`: số px hoặc `'button'` (panel rộng đúng bằng nút).
  */
-function ShelfPopup({ id, anchor, align, open, onClose, base, type, onChange, t, lead, children }: {
-  id: string; anchor: RefObject<HTMLElement | null>; align: 'start' | 'end'; open: boolean; onClose: () => void
-  base: ShelfCfg['base']; type: ShelfCfg['type']; onChange: (p: Partial<Pick<ShelfCfg, 'base' | 'type'>>) => void
-  t: T; lead?: ReactNode; children?: ReactNode
+function FilterPop({ children, panel, label, className = '', align = 'end', width = 720, onOpen, onOpenChange, btnRef }: {
+  children: ReactNode; panel: (close: () => void) => ReactNode; label?: string; className?: string
+  align?: 'start' | 'end'; width?: number | 'button'
+  onOpen?: () => void; onOpenChange?: (open: boolean) => void; btnRef?: RefObject<HTMLButtonElement | null>
 }) {
-  const mounted = usePopup(open, onClose, `[data-pop="${id}"]`)
-  const [tab, setTab] = useState<Tab>(base.kind)
-  useEffect(() => { if (open) setTab(base.kind) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const id = useId()
+  const own = useRef<HTMLButtonElement>(null)
+  const btn = btnRef ?? own
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  const mounted = usePopup(open, close, `[data-pop="${id}"]`)
+  useEffect(() => onOpenChange?.(open), [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const [pos, setPos] = useState<React.CSSProperties | undefined>()
+  const [up, setUp] = useState(false)
   useLayoutEffect(() => {
     if (!open && !mounted) return
     const measure = () => {
-      const el = anchor.current
+      const el = btn.current
       if (!el || innerWidth <= 640) return setPos(undefined) // mobile: bottom sheet theo CSS
-      const r = el.getBoundingClientRect(), width = Math.min(960, innerWidth - 32)
-      const left = Math.max(16, Math.min(align === 'end' ? r.right - width : r.left, innerWidth - width - 16))
+      const r = el.getBoundingClientRect(), w = width === 'button' ? r.width : Math.min(width, innerWidth - 32)
+      const left = Math.max(16, align === 'end' ? r.right - w : r.left) // không kẹp phía kia: panel phải thẳng mép với nút để liền khối
       const below = innerHeight - r.bottom > 380 || r.top < innerHeight - r.bottom // đủ chỗ phía dưới thì mở xuống, không thì mở lên
-      const ox = r.left + r.width / 2 - left
+      const ox = r.left + r.width / 2 - left, R = 20
+      // góc dính vào nút để vuông: nút là "tai" ở góc `align` (hoặc cả cạnh khi panel rộng bằng nút)
+      const sq = width === 'button' ? [0, 0] : align === 'end' ? [0, 1] : [1, 0] // [trái, phải] của cạnh dính: 1 = vuông
+      const edge = [sq[0] ? 0 : R, sq[1] ? 0 : R]
+      if (width === 'button') edge[0] = edge[1] = 0
+      const rad = below ? `${edge[0]}px ${edge[1]}px ${R}px ${R}px` : `${R}px ${R}px ${edge[1]}px ${edge[0]}px`
+      setUp(!below)
       setPos(below
-        ? { left, width, top: r.bottom + 10, maxHeight: `calc(100vh - ${r.bottom + 34}px)`, transformOrigin: `${ox}px 0` }
-        : { left, width, top: 'auto', bottom: innerHeight - r.top + 10, maxHeight: `calc(100vh - ${innerHeight - r.top + 34}px)`, transformOrigin: `${ox}px 100%` })
+        ? { left, width: w, top: r.bottom, maxHeight: `calc(100vh - ${r.bottom + 24}px)`, transformOrigin: `${ox}px 0`, borderRadius: rad }
+        : { left, width: w, top: 'auto', bottom: innerHeight - r.top, maxHeight: `calc(100vh - ${innerHeight - r.top + 24}px)`, transformOrigin: `${ox}px 100%`, borderRadius: rad })
     }
     measure()
     addEventListener('resize', measure)
     addEventListener('scroll', measure, true)
     return () => { removeEventListener('resize', measure); removeEventListener('scroll', measure, true) }
-  }, [open, mounted, align, anchor])
-  if (!open && !mounted) return null
-  return createPortal(
-    <div className={`panel${open ? '' : ' out'}`} data-pop={id} style={pos}>
-      <FilterBody t={t} enabled={open} tab={tab} onTab={setTab} type={type} onType={(v) => onChange({ type: v })}
-        isOn={(slug) => base.kind === tab && base.slug === slug}
-        onPick={(slug, label) => onChange({ base: { kind: tab, slug, label: tab === 'list' ? '' : label } })}
-        foot={<><div>{lead}</div><div className="row-gap" style={{ gap: 10 }}>{children}</div></>} />
-    </div>,
-    document.body,
+  }, [open, mounted, align, width, btn])
+  return (
+    <>
+      <button ref={btn} data-pop={id} type="button" className={`btn fpop-btn${up ? ' up' : ''} ${className}`} aria-expanded={open} aria-label={label} title={label}
+        onClick={() => { if (!open) onOpen?.(); setOpen(!open) }}>{children}</button>
+      {(open || mounted) && createPortal(<div className={`panel fpop${open ? '' : ' out'}`} data-pop={id} style={pos}>{panel(close)}</div>, document.body)}
+    </>
+  )
+}
+
+/** Nội dung panel của một hàng phim: cùng FilterBody với panel ở thanh tìm kiếm (thể loại / quốc gia / danh sách, loại phim, năm, chip) + nút do chỗ dùng truyền vào. */
+function ShelfPanel({ draft, onChange, t, children }: {
+  draft: Pick<ShelfCfg, 'base' | 'type' | 'year'>; onChange: (p: Partial<Pick<ShelfCfg, 'base' | 'type' | 'year'>>) => void; t: T; children: ReactNode
+}) {
+  const [tab, setTab] = useState<Tab>(draft.base.kind)
+  const f: Filters = { q: '', ...draft }
+  return (
+    <FilterBody t={t} enabled tab={tab} onTab={setTab} type={draft.type} onType={(v) => onChange({ type: v })}
+      isOn={(slug) => draft.base.kind === tab && draft.base.slug === slug}
+      onPick={(slug, label) => onChange({ base: { kind: tab, slug, label: tab === 'list' ? '' : label } })}
+      extra={<YearSec year={draft.year} ok={yearOk(f)} onChange={(y) => onChange({ year: y })} t={t} />}
+      foot={<><div className="chips foot-chips"><ActiveChips f={f} t={t} set={(n) => onChange({ ...(n.type !== undefined && { type: n.type }), ...(n.year !== undefined && { year: n.year }) })} /></div><div className="row-gap" style={{ gap: 10 }}>{children}</div></>} />
   )
 }
 
@@ -367,34 +418,41 @@ const SHELF_SUB: Record<string, 'updatedSub' | 'cinemaSub'> = { 'phim-moi-cap-nh
 /** Một hàng phim ở trang chủ tìm kiếm, theo cấu hình người dùng (bộ lọc nền + loại phim); nút chỉnh mở ShelfEditor ngay dưới tiêu đề. */
 function Shelf({ cfg, t }: { cfg: ShelfCfg; t: T }) {
   const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
-  const { base, type } = cfg
-  const gear = useRef<HTMLButtonElement>(null)
-  const [draft, setDraft] = useState({ base, type })
-  const toggle = () => { if (!open) setDraft({ base, type }); setOpen(!open) }
+  const { base, type, year } = cfg
+  const [draft, setDraft] = useState({ base, type, year })
   const q = useQuery({
-    queryKey: ['shelf', base.kind, base.slug, type],
-    queryFn: () => fetchResults({ q: '', base, type, year: null }, 1, ROW_MAX, qc),
+    queryKey: ['shelf', base.kind, base.slug, type, year],
+    queryFn: async (): Promise<Item[]> => {
+      const f = { q: '', base, type, year }
+      if (base.kind !== 'list' || !type) return (await fetchResults(f, 1, ROW_MAX, qc)).items ?? []
+      // danh-sach/* không lọc được theo loại phim ở API: lấy dần từng trang (tối đa 6) và lọc ở đây cho đến khi đủ phim cho hàng
+      const out: Item[] = []
+      for (let p = 1; p <= 6 && out.length < ROW_MAX; p++) {
+        const r = await qc.ensureQueryData({ queryKey: ['list', base.slug, p], queryFn: () => list(base.slug, p), staleTime: 5 * 60_000 })
+        out.push(...(r.items ?? []).filter((i) => itemType(i) === type))
+      }
+      return out
+    },
   })
-  // danh-sach/* không lọc được theo loại phim ở API nên lọc ở đây
-  const staged = useStaged(`${base.kind}:${base.slug}:${type}`, q.data && (q.data.items ?? []).filter((i) => !type || itemType(i) === type).slice(0, ROW_MAX), (a) => a.map((m) => m.thumb_url))
+  const staged = useStaged(`${base.kind}:${base.slug}:${type}:${year}`, q.data?.slice(0, ROW_MAX), (a) => a.map((m) => m.thumb_url))
   const title = baseLabel(base, t) + (type ? ` · ${t(kindKey(type))}` : '')
   const sub = !type && SHELF_SUB[base.slug] ? t(SHELF_SUB[base.slug]) : ''
-  const more = `/tim-kiem?${toParams({ q: '', base, type, year: null })}`
+  const more = `/tim-kiem?${toParams({ q: '', base, type, year })}`
   return (
     <section>
       <div className="section-head" style={{ marginBottom: 20 }}>
         <div className="section-title"><h2 className="h2">{title}</h2>{sub && <span className="count">{sub}</span>}</div>
         <div className="row-gap">
-          <button ref={gear} data-pop={cfg.id} type="button" className={`btn small ico${open ? ' on' : ''}`} aria-pressed={open} aria-label={t('shelfEdit')} title={t('shelfEdit')} onClick={toggle}><SettingsIcon size={16} /></button>
-          <Link to={more} className="btn small">{t('seeAll')}</Link>
+          <FilterPop className="filter-btn" label={t('shelfEdit')} onOpen={() => setDraft({ base, type, year })}
+            panel={(close) => (
+              <ShelfPanel draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}>
+                <button type="button" className="btn danger" style={{ padding: '0 20px' }} onClick={() => removeShelf(cfg.id)}>{t('shelfRemove')}</button>
+                <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => { updateShelf(cfg.id, draft); close() }}>{t('apply')}</button>
+              </ShelfPanel>
+            )}><SettingsIcon size={16} /></FilterPop>
+          <Link to={more} className="btn glass see-all">{t('seeAll')}</Link>
         </div>
       </div>
-      <ShelfPopup id={cfg.id} anchor={gear} align="end" open={open} onClose={() => setOpen(false)} base={draft.base} type={draft.type} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}
-        lead={<button type="button" className="btn small danger" onClick={() => removeShelf(cfg.id)}>{t('shelfRemove')}</button>}>
-        <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setOpen(false)}>{t('cancel')}</button>
-        <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => { updateShelf(cfg.id, draft); setOpen(false) }}>{t('apply')}</button>
-      </ShelfPopup>
       <Staged st={staged} skeleton={<div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>} render={(items) => items.length ? (
         <Rail n={items.length}>
           {items.map((m) => {
@@ -414,43 +472,27 @@ function Shelf({ cfg, t }: { cfg: ShelfCfg; t: T }) {
 function Shelves({ t }: { t: T }) {
   const shelves = useShelves()
   const rows = useLingerList(shelves, 400, (s) => s.id, true)
-  const initial = useRef(new Set(shelves.map((s) => s.id))) // có sẵn từ lúc vào trang (hoặc vừa thay chỗ hàng nháp) → không animation mở
-  const [adding, setAdding] = useState(false)
-  const addBtn = useRef<HTMLButtonElement>(null)
-  const [draft, setDraft] = useState<Pick<ShelfCfg, 'base' | 'type'>>({ base: { kind: 'list', slug: LISTS[1].slug, label: '' }, type: null })
-  const [pending, setPending] = useState(false) // hàng nháp còn trên màn hình (kể cả lúc đang khép lại khi Huỷ)
-  useEffect(() => {
-    if (adding) return setPending(true)
-    const id = setTimeout(() => setPending(false), 400)
-    return () => clearTimeout(id)
-  }, [adding])
-  const confirm = () => {
-    initial.current.add(addShelf(draft.base, draft.type))
-    setPending(false)
-    setAdding(false)
+  const initial = useRef(new Set(shelves.map((s) => s.id))) // có sẵn từ lúc vào trang → không animation mở; hàng thêm sau đó mở có animation
+  const blank = { base: { kind: 'list', slug: LISTS[1].slug, label: '' }, type: null, year: null } as const
+  const [draft, setDraft] = useState<Pick<ShelfCfg, 'base' | 'type' | 'year'>>(blank)
+  const confirm = (close: () => void) => {
+    addShelf(draft.base, draft.type, draft.year)
+    close()
   }
   return (
     <>
       {rows.map(({ item, leaving }) => (
         <Reveal key={item.id} skip={initial.current.has(item.id)} leaving={leaving}>
-          <Shelf cfg={item} t={t} />
+          {/* useLingerList chỉ theo dõi id nên cấu hình mới của cùng một hàng phải lấy từ store */}
+          <Shelf cfg={shelves.find((c) => c.id === item.id) ?? item} t={t} />
         </Reveal>
       ))}
-      {pending && (
-        <Reveal skip={false} leaving={!adding}>
-          <section>
-            <div className="section-head" style={{ marginBottom: 20 }}>
-              <div className="section-title"><h2 className="h2">{baseLabel(draft.base, t) + (draft.type ? ` · ${t(kindKey(draft.type))}` : '')}</h2></div>
-            </div>
-            <div className="grid sec still"><Skeletons n={ROW_MAX} label={t('loading')} /></div>
-          </section>
-        </Reveal>
-      )}
-      <button ref={addBtn} data-pop="add-shelf" type="button" className={`btn tall add-shelf${adding ? ' on' : ''}`} aria-expanded={adding} onClick={() => setAdding(!adding)}><PlusIcon size={18} />{t('shelfAdd')}<span className="wd">&nbsp;{t('shelfAddWide')}</span></button>
-      <ShelfPopup id="add-shelf" anchor={addBtn} align="start" open={adding} onClose={() => setAdding(false)} base={draft.base} type={draft.type} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}>
-        <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setAdding(false)}>{t('cancel')}</button>
-        <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={confirm}>{t('shelfConfirm')}</button>
-      </ShelfPopup>
+      <FilterPop className="add-shelf" align="start" onOpen={() => setDraft(blank)}
+        panel={(close) => (
+          <ShelfPanel draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}>
+            <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => confirm(close)}>{t('shelfConfirm')}</button>
+          </ShelfPanel>
+        )}><PlusIcon size={18} /><span>{t('shelfAdd')}<span className="wd"> {t('shelfAddWide')}</span></span></FilterPop>
     </>
   )
 }
@@ -507,9 +549,7 @@ export default function Search() {
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
   const [draft, setDraft] = useState<Filters>(applied)
   const [panel, setPanel] = useState(false)
-  const [yrText, setYrText] = useState('')
   // Năm đổi từ ngoài (mở lại panel, Huỷ, xoá chip) thì ô nhập theo
-  useEffect(() => { if (draft.year) setYrText(draft.year); else setYrText((v) => (v.length === 4 ? '' : v)) }, [draft.year])
   // Giữ panel trong DOM thêm 280ms sau khi đóng để chạy animation thoát (khớp .panel.out trong styles.css).
   const mounted = usePopup(panel, () => { setDraft(applied); setPanel(false) }, '.panel, .filter-btn') // Bấm ra ngoài hoặc Esc = Huỷ (bỏ bản nháp); nút Bộ lọc tự bật/tắt nên bỏ qua
   // Desktop: panel dài từ mép trái ô tìm tới mép phải nút Bộ lọc (đo từ header; mobile ẩn ô này nên không áp dụng).
@@ -636,7 +676,7 @@ export default function Search() {
 
   return (
     <div className="search-page">
-      <Header center={headerSearch} sub={resultsBar || undefined} />
+      <Header logo={false} center={headerSearch} sub={resultsBar || undefined} />
       <section className="search-top">
         <div className="search-bar-m"><div className="sbm-row">{field}{filterBtn}</div>{resultsBar && <div className="rbar">{resultsBar}</div>}</div>
 
@@ -646,25 +686,7 @@ export default function Search() {
               isOn={(slug) => draft.base?.kind === tab && draft.base.slug === slug}
               onPick={(slug, label, wasOn) => patch(wasOn ? { base: null } : { base: { kind: tab, slug, label }, q: '' })}
               extra={
-              <div className="year-sec">
-                <label className="step" htmlFor="year-input">{t('yearLabel')}</label>
-                <div className="yr-field">
-                  {/* 4 ô số: một input thật (gõ, dán, xoá) phủ lên 4 ô hiển thị. Đủ 4 số trong 1900 → năm nay mới lọc */}
-                  <div className={`yr-cells${yearOk(draft) ? '' : ' off'}`}>
-                    {[0, 1, 2, 3].map((i) => <span key={i} className={`yr-cell${yrText[i] ? ' f' : ''}${i === yrText.length ? ' cur' : ''}`}>{yrText[i] ?? ''}</span>)}
-                    <input id="year-input" className="yr-input" inputMode="numeric" autoComplete="off" maxLength={4} disabled={!yearOk(draft)} value={yrText} aria-label={t('yearLabel')}
-                      onChange={(e) => {
-                        const v = e.target.value.replace(/\D/g, '')
-                        setYrText(v)
-                        if (!v) patch({ year: null })
-                        else if (v.length === 4 && +v >= 1900 && +v <= THIS_YEAR) patch({ year: v })
-                        else if (draft.year) patch({ year: null })
-                      }} />
-                  </div>
-                  {(yrText || draft.year) && <button type="button" className="yr-clear" aria-label={t('removeX', { x: t('yearLabel') })} onClick={() => { setYrText(''); patch({ year: null }) }}><CloseIcon size={12} /></button>}
-                </div>
-                <p className="muted year-hint">{t('yearHint')}</p>
-              </div>
+              <YearSec year={draft.year} ok={yearOk(draft)} onChange={(y) => patch({ year: y })} t={t} />
               }
               foot={<>
               <div className="chips foot-chips"><ActiveChips f={draft} set={patch} t={t} /></div>
