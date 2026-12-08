@@ -560,8 +560,8 @@ export default function Search() {
       const a = document.querySelector<HTMLElement>('.hc-box .sb-form'), b = document.querySelector<HTMLElement>('.hc-box .filter-btn')
       if (!a?.offsetParent || !b) return setSpan(null)
       const br = b.getBoundingClientRect(), l = a.getBoundingClientRect().left
-      // top: ngay dưới nút Bộ lọc; ox: panel "mọc" ra từ tâm nút (transform-origin)
-      setSpan({ left: l, width: br.right - l, top: br.bottom, tab: br.width, ox: br.left + br.width / 2 - l })
+      // top: cách đáy nút 10px (khoảng hở dưới ô tìm; phần kính của nút kéo dài xuống 10px đó nên vẫn dính liền, xem .filter-btn::before ở styles.css); ox: panel "mọc" ra từ tâm nút (transform-origin)
+      setSpan({ left: l, width: br.right - l, top: br.bottom + 10, tab: br.width, ox: br.left + br.width / 2 - l })
     }
     measure()
     addEventListener('resize', measure)

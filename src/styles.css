@@ -674,6 +674,7 @@ html.cinema-on { overflow: hidden; }
   /* nút Bộ lọc thật là "tai": mở ra thì đáy nút thông xuống panel (hết viền, hết bo), panel bo trừ góc trên phải */
   .panel { border: 0; border-radius: 20px 0 20px 20px; }
   .filter-btn[aria-expanded="true"] { border-radius: 20px 20px 0 0; border-color: transparent; box-shadow: none; }
+  .filter-btn[aria-expanded="true"]:not(.fpop-btn)::before { bottom: -11px; } /* kính của tai kéo xuống chạm panel (panel cách đáy nút 10px) */
   .panel .opts { flex: 0 1 auto; min-height: 80px; align-content: flex-start; }
   /* panel không cuộn; chỉ danh sách lựa chọn dưới 3 tab (thể loại / quốc gia / danh sách) cuộn khi hết chỗ */
   .panel { overflow: hidden; }
