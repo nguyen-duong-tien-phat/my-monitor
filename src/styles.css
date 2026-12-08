@@ -331,7 +331,7 @@ html.cinema-on { overflow: hidden; }
 .grid.big .card b { font-size: 16px; margin-top: 12px; }
 .card small { display: block; margin-top: 2px; }
 .card b.vote { display: inline; margin: 0; font: inherit; font-weight: 600; color: var(--gold); }
-.grid.sec { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 20px; }
+.grid.sec { grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 20px; }
 .search-sections { display: flex; flex-direction: column; gap: 28px; }
 .noresult { max-width: 560px; margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
 .noresult h1 { font: 800 40px/1.05 var(--display); letter-spacing: -.03em; text-wrap: balance; }
