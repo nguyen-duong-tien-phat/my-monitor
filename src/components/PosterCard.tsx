@@ -43,7 +43,7 @@ export default function PosterCard({ to, thumb, name, origin, sub, detail, showA
       onMouseLeave={() => { clearTimeout(timer.current); setPos(null) }}>
       {pos && slug && <HoverInfo slug={slug} name={name} origin={origin} x={pos.x} y={pos.y} />}
       <Link to={to}>
-        <div className="frame"><img src={thumb} alt={title.main} loading="lazy" /></div>
+        <div className="frame"><span className="warp"><img src={thumb} alt={title.main} loading="lazy" /></span></div>
         <b>{title.main}</b>
         {showAltTitle && title.sub && <small>{title.sub}</small>}
         {sub && <small>{sub}</small>}

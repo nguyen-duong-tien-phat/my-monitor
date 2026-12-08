@@ -5,11 +5,13 @@ import Watch from './pages/Watch'
 import Profile from './pages/Profile'
 import OverlayScrollbar from './components/OverlayScrollbar'
 import PlayerHost from './components/PlayerHost'
+import Warp from './components/Warp'
 
 export default function App() {
   return (
     <>
       <OverlayScrollbar />
+      <Warp />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/tim-kiem" element={<Search />} />

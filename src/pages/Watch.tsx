@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Header from '../components/Header'
-import { QueryState } from '../components/State'
 import { BookmarkIcon, CinemaIcon, ExpandIcon, NextIcon, PlayIcon, PrevIcon, GlobeIcon, ShrinkIcon, TagIcon } from '../components/Icons'
 import { useSlot } from '../components/PlayerHost'
 import { titles, useT, type T } from '../i18n'
 import { detail, durationSec, stripHtml, type Movie } from '../api/movies'
+import { useBoot } from '../hooks/useBoot'
 import { toggleSaved, useLibrary, type Entry } from '../store/library'
 import { closePlayer, endPlayback, enterWatch, expand, getPlayer, minimize, play, setCinema, usePlayer } from '../store/player'
 
@@ -29,6 +29,23 @@ export default function Watch() {
   useEffect(enterWatch, [])
 
   const movie = q.data?.movie
+  // Skeleton tải trang chạy trọn một lượt (tối thiểu BOOT_MS) rồi nội dung rõ dần; khung phát (nằm đè lên trang) ẩn theo qua class trên <html>.
+  const bootMin = useBoot(1600)
+  const [revealed, setRevealed] = useState(false)
+  useEffect(() => setRevealed(false), [slug]) // sang phim khác (cùng route) thì chạy lại skeleton
+  useEffect(() => {
+    if (!movie || bootMin) return
+    const id = requestAnimationFrame(() => setRevealed(true))
+    return () => cancelAnimationFrame(id)
+  }, [movie, bootMin])
+  useEffect(() => {
+    const el = document.documentElement
+    if (!revealed) { el.classList.add('watch-boot'); return }
+    el.classList.remove('watch-boot'); el.classList.add('watch-reveal')
+    const id = setTimeout(() => el.classList.remove('watch-reveal'), 1000)
+    return () => clearTimeout(id)
+  }, [revealed])
+  useEffect(() => () => document.documentElement.classList.remove('watch-boot', 'watch-reveal'), [])
   const servers = q.data?.servers ?? []
   const server = servers[serverIdx] ?? servers[0]
   const eps = server?.episodes ?? []
@@ -74,13 +91,16 @@ export default function Watch() {
 
   if (!movie) {
     return (
-      <div className="fit-page">
+      <div className="fit-page watch-page booting">
         <Header />
-        <main className="page">
-          {q.isError
-            ? <div className="empty"><b>{t('notFoundTitle')}</b><Link to="/tim-kiem" className="btn primary">{t('backToSearch')}</Link></div>
-            : <QueryState loading error={false} retry={() => q.refetch()} />}
-        </main>
+        {q.isError ? (
+          <main className="page">
+            <div className="empty"><b>{t('notFoundTitle')}</b><Link to="/tim-kiem" className="btn primary">{t('backToSearch')}</Link></div>
+            <button type="button" className="btn" onClick={() => q.refetch()}>{t('retry')}</button>
+          </main>
+        ) : (
+          <div className="watch solo-skel"><WatchSkel label={t('loading')} /></div>
+        )}
       </div>
     )
   }
@@ -151,10 +171,10 @@ export default function Watch() {
   const solo = oneEp && servers.length <= 1 && !upcoming
 
   return (
-    <div className="fit-page watch-page">
+    <div className={`fit-page watch-page${revealed ? '' : ' booting'}`}>
       <Header />
       <div className="watch">
-        <main className="watch-main">
+        <main className="watch-main boot-in">
           <div className={`player${mini ? ' docked' : ''}`} ref={setSlot}>
             {!mini && (
               <button type="button" className="m-min" aria-label={t('minimize')} title={t('minimize')} onClick={() => { minimize(); nav('/tim-kiem') }}>
@@ -232,7 +252,7 @@ export default function Watch() {
           )}
         </main>
 
-        <aside className="aside">
+        <aside className="aside boot-in">
           <section className="info">
             <div className="watch-head">
               <h1 className="watch-title">{title!.main}</h1>
@@ -254,6 +274,29 @@ export default function Watch() {
             </div>
           </section>
         </aside>
+        <WatchSkel />
+      </div>
+    </div>
+  )
+}
+
+/** Skeleton tải trang xem phim, cùng bố cục thật: khung phát = đốm sáng trôi, các nút/chip = viền phát sáng, tập = sóng, tên/mô tả = thanh nở dần / quét ngang. */
+function WatchSkel({ label }: { label?: string }) {
+  const d = (ms: number) => ({ animationDelay: `${ms}ms` })
+  return (
+    <div className="watch-skel" aria-hidden={label ? undefined : true} role={label ? 'status' : undefined} aria-label={label}>
+      <div className="ws-main">
+        <div className="ws-player"><i /><i /></div>
+        <div className="ws-bar"><div><b style={d(350)} /><b style={d(700)} /></div><div><b style={d(1050)} /><b style={d(1400)} /></div></div>
+        <div className="ws-eps-head"><i className="sk-bar" style={{ width: 150, height: 22 }} /><b style={{ ...d(600), width: 210 }} /></div>
+        <div className="ws-eps">{Array.from({ length: 30 }, (_, i) => <span key={i} style={d((i % 15) * 90 + Math.floor(i / 15) * 90)} />)}</div>
+      </div>
+      <div className="ws-aside">
+        <div><i className="sk-bar" style={{ width: '85%' }} /><i className="sk-bar" style={{ width: '60%', marginTop: 8, ...d(200) }} /><i className="sk-bar" style={{ width: '70%', height: 14, marginTop: 14, ...d(400) }} /></div>
+        <div className="ws-chips">{[92, 80, 88].map((w, i) => <b key={i} style={{ width: w, ...d(220 * (i + 1)) }} />)}</div>
+        <div className="ws-lines">{[100, 100, 96, 62].map((w, i) => <i key={i} style={{ width: `${w}%`, ...d(260 * (i + 1)) }} />)}</div>
+        <div className="ws-dl">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ ...(i % 2 ? { width: '60%' } : null), ...d(300 + i * 300) }} />)}</div>
+        <b className="ws-btn" style={d(900)} />
       </div>
     </div>
   )

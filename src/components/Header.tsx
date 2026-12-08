@@ -9,6 +9,8 @@ import type { ReactNode } from 'react'
 interface Pill { x: number; w: number; on: boolean }
 /** Mỗi trang tự render một Header mới, nên nhớ vị trí viên thuốc ở đây để nó trượt từ chỗ cũ sang chỗ mới. */
 let last: Pill = { x: 0, w: 0, on: false }
+/** Mục nav đang mở nhãn ở Header trước: Header mới mount với nhãn đó, rồi mới mở nhãn mục đang chọn để có animation. */
+let lastOpen = ''
 
 /** Dãy số trang rút gọn, luôn tối đa 7 ô: 1 2 3 4 5 … N / 1 … c-1 c c+1 … N / 1 … N-4 … N */
 function pageSeq(cur: number, total: number): (number | '…')[] {
@@ -158,6 +160,7 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
   }, [])
   const nav = useRef<HTMLElement>(null)
   const [pill, setPill] = useState<Pill>(last)
+  const [open, setOpen] = useState(lastOpen)
   const measure = () => {
     const a = nav.current?.querySelector<HTMLElement>('.navlink.active')
     last = a ? { x: a.offsetLeft, w: a.offsetWidth, on: true } : { ...last, on: false }
@@ -166,6 +169,8 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
   useLayoutEffect(() => {
     void nav.current?.offsetWidth // chốt style cũ trước khi đổi để transition chạy
     measure()
+    lastOpen = links.find((l) => (l.end ? pathname === l.to : pathname.startsWith(l.to)))?.to ?? ''
+    setOpen(lastOpen)
   }, [pathname])
   // Đổi cỡ màn (desktop ⇄ mobile) làm đổi kích thước nút nav, đo lại để viên thuốc không bị lệch.
   useLayoutEffect(() => {
@@ -202,8 +207,8 @@ export default function Header({ center, sub }: { center?: ReactNode; sub?: Reac
           <span className="navpill" aria-hidden="true" style={{ transform: `translateX(${pill.x}px)`, width: pill.w, opacity: pill.on ? 1 : 0 }} />
           {links.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.end} aria-label={l.label} title={l.label}
-              className={({ isActive }) => `navlink${isActive ? ' active' : ''}`}>
-              {l.icon}
+              className={({ isActive }) => `navlink${isActive ? ' active' : ''}${open === l.to ? ' open' : ''}`}>
+              {l.icon}<span>{l.label}</span>
             </NavLink>
           ))}
         </nav>

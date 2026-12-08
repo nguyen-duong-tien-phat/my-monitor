@@ -4,6 +4,8 @@ import Header from '../components/Header'
 import PosterCard from '../components/PosterCard'
 import { CloseIcon } from '../components/Icons'
 import { formatClock, kindKey, relativeDay, titles, useT } from '../i18n'
+import { useBoot } from '../hooks/useBoot'
+import { useLingerList } from '../hooks/useLingerList'
 import { clearDone, clearHistory, removeHistory, removeSaved, unwatched, useLibrary, type Hist } from '../store/library'
 
 export default function Profile() {
@@ -11,6 +13,9 @@ export default function Profile() {
   const lib = useLibrary()
   const { history } = lib
   const saved = unwatched(lib)
+  const boot = useBoot(2600) // dữ liệu lấy từ localStorage nên có ngay: vẫn cho skeleton chạy trọn một lượt
+  const savedList = useLingerList(saved, 340, (m) => m.slug)
+  const histList = useLingerList(history, 340, (h) => h.slug)
   const [tab, setTab] = useState<'saved' | 'hist'>('saved') // chỉ dùng ở mobile: hai cột xếp thành hai tab
 
   const meta = (h: Hist) => {
@@ -21,9 +26,9 @@ export default function Profile() {
   }
 
   return (
-    <div className="fit-page">
+    <div className={`fit-page${boot ? ' booting' : ''}`}>
       <Header />
-      <div className="page-title">
+      <div className="page-title boot-in">
         <div className="section-title">
           <h1 className="h2" style={{ fontSize: 'clamp(28px, 5vh, 40px)' }}>{t('mineTitle')}</h1>
           <span className="muted">{t('mineSub')}</span>
@@ -37,15 +42,15 @@ export default function Profile() {
       </div>
 
       <main className={`mine t-${tab}`}>
-          <section>
+          <section className="boot-in">
             <div className="section-title">
               <h2 className="h2">{t('savedTitle')}</h2>
               {saved.length > 0 && <span className="count">{t(saved.length === 1 ? 'nMovies1' : 'nMovies', { n: saved.length })}</span>}
             </div>
-            {saved.length ? (
+            {savedList.length ? (
               <div className="grid scroll-y">
-                {saved.map((m) => (
-                  <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin}
+                {savedList.map(({ item: m, leaving }) => (
+                  <PosterCard key={m.slug} leaving={leaving} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin}
                     sub={t(kindKey(m.type))} onRemove={() => removeSaved(m.slug)}
                     removeLabel={t('removeFromList', { name: titles(m).main })} />
                 ))}
@@ -59,7 +64,7 @@ export default function Profile() {
             )}
           </section>
 
-          <section>
+          <section className="boot-in">
             <div className="section-head">
               <h2 className="h2">{t('watchedTitle')}</h2>
               <div className="row-gap" style={{ gap: 8 }}>
@@ -67,13 +72,13 @@ export default function Profile() {
                 {history.length > 0 && <button type="button" className="btn small danger" onClick={clearHistory}>{t('clearAll')}</button>}
               </div>
             </div>
-            {history.length ? (
+            {histList.length ? (
               <div className="rows scroll-y">
-                {history.map((h) => {
+                {histList.map(({ item: h, leaving }) => {
                   const title = titles(h).main
                   const pct = h.done ? 100 : h.durationSec ? Math.min(100, (h.watchedSec / h.durationSec) * 100) : 0
                   return (
-                    <div className="row-wrap" key={h.slug}>
+                    <div className={`row-collapse${leaving ? ' leaving' : ''}`} key={h.slug}><div className="row-wrap">
                       <Link to={`/phim/${h.slug}/${h.ep}`} className="row">
                         <img src={h.thumb} alt="" loading="lazy" />
                         <div className="info">
@@ -89,7 +94,7 @@ export default function Profile() {
                       <button type="button" className="icon-btn" onClick={() => removeHistory(h.slug)} aria-label={t('removeFromHist', { name: title })}>
                         <CloseIcon size={14} />
                       </button>
-                    </div>
+                    </div></div>
                   )
                 })}
               </div>
@@ -100,6 +105,19 @@ export default function Profile() {
               </div>
             )}
           </section>
+
+          <div className="mine-skel" aria-hidden="true">
+            <div className="sk-col">
+              <i className="sk-bar sk-h" />
+              <div className="grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card skel" style={{ '--d': `${i * 220}ms` } as React.CSSProperties}><div className="frame" /><i /><i /></div>)}</div>
+            </div>
+            <div className="sk-col">
+              <i className="sk-bar sk-h" style={{ width: 140 }} />
+              {Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="sk-row"><div className="frame" style={{ '--d': `${i * 260}ms` } as React.CSSProperties} /><div><i /><i /><i className="sk-thin" /></div></div>
+              ))}
+            </div>
+          </div>
       </main>
     </div>
   )

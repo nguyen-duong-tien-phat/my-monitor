@@ -10,6 +10,8 @@ import { kindKey, useT, type T } from '../i18n'
 import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type Item, type MovieType, type Page } from '../api/movies'
 import { unwatched, useLibrary, type Entry, type Recent, type Saved } from '../store/library'
 import { setPager } from '../store/pager'
+import { holdWarp } from '../store/warp'
+import { useLingerList } from '../hooks/useLingerList'
 import { addShelf, removeShelf, updateShelf, useShelves, type ShelfCfg } from '../store/shelves'
 
 type Base = NonNullable<Recent['base']>
@@ -76,14 +78,15 @@ function TypeChip({ type, t, onRemove, mini = true }: { type: MovieType; t: T; o
 }
 
 /** Hàng chip của bộ lọc: dùng cho cả bản nháp trong panel lẫn bộ lọc đã áp dụng. */
-function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Partial<Filters>) => void; t: T; showType?: boolean }) {
+function ActiveChips({ f, set, t, showType = true, removable = true }: { f: Filters; set: (n: Partial<Filters>) => void; t: T; showType?: boolean; removable?: boolean }) {
   const kw = f.q.trim()
+  const rm = (fn: () => void) => (removable ? fn : undefined)
   return (
     <>
-      {kw && <Chip kind="kw" label={kw} onRemove={() => set({ q: '' })} removeLabel={t('removeKeyword')} />}
-      {f.base && <Chip kind={f.base.kind} label={baseLabel(f.base, t)} onRemove={() => set({ base: null })} removeLabel={t('removeX', { x: baseLabel(f.base, t) })} />}
-      {showType && f.type && <TypeChip type={f.type} t={t} mini={false} onRemove={() => set({ type: null })} />}
-      {f.year && yearOk(f) && <Chip kind="year" label={f.year} onRemove={() => set({ year: null })} removeLabel={t('removeX', { x: f.year })} />}
+      {kw && <Chip kind="kw" label={kw} onRemove={rm(() => set({ q: '' }))} removeLabel={t('removeKeyword')} />}
+      {f.base && <Chip kind={f.base.kind} label={baseLabel(f.base, t)} onRemove={rm(() => set({ base: null }))} removeLabel={t('removeX', { x: baseLabel(f.base, t) })} />}
+      {showType && f.type && <TypeChip type={f.type} t={t} mini={false} onRemove={rm(() => set({ type: null }))} />}
+      {f.year && yearOk(f) && <Chip kind="year" label={f.year} onRemove={rm(() => set({ year: null }))} removeLabel={t('removeX', { x: f.year })} />}
     </>
   )
 }
@@ -103,24 +106,6 @@ function Reveal({ skip, leaving, children }: { skip: boolean; leaving?: boolean;
   const [anim] = useState(!skip)
   const [done, setDone] = useState(false)
   return <div className={leaving ? 'reveal out' : anim && !done ? 'reveal' : undefined} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setDone(true) }}>{children}</div>
-}
-
-/** Danh sách có phần tử bị gỡ thì giữ nó thêm `ms` (đánh dấu `leaving`) để chạy animation thoát, rồi mới bỏ. Phần tử mới chèn lên đầu (`append`: xuống cuối). */
-function useLingerList<T>(items: T[], ms: number, keyOf: (i: T) => string, append = false) {
-  const [list, setList] = useState(() => items.map((item) => ({ item, leaving: false })))
-  const key = items.map(keyOf).join()
-  useEffect(() => {
-    const cur = new Map(items.map((i) => [keyOf(i), i]))
-    setList((prev) => {
-      const old = new Set(prev.map((p) => keyOf(p.item)))
-      const added = items.filter((i) => !old.has(keyOf(i))).map((item) => ({ item, leaving: false }))
-      const kept = prev.map((p) => (cur.has(keyOf(p.item)) ? { item: cur.get(keyOf(p.item))!, leaving: false } : { ...p, leaving: true }))
-      return append ? [...kept, ...added] : [...added, ...kept]
-    })
-    const id = setTimeout(() => setList((prev) => prev.filter((p) => !p.leaving)), ms)
-    return () => clearTimeout(id)
-  }, [key, ms]) // eslint-disable-line react-hooks/exhaustive-deps
-  return list
 }
 
 /** Hàng "Lưu mà chưa coi": mỗi thẻ có nút lưu; bỏ lưu thì thẻ thu lại, hết sạch thì cả hàng khép lại. */
@@ -154,46 +139,84 @@ function Swap({ k, children }: { k: string; children: ReactNode }) {
   }, [k, children])
   useEffect(() => {
     if (!ghost) return
-    const id = setTimeout(() => setGhost(null), 260)
+    const id = setTimeout(() => setGhost(null), 320)
     return () => clearTimeout(id)
   }, [ghost])
-  return <div className="swap">{ghost && <div className="leave" aria-hidden="true" inert>{ghost}</div>}{children}</div>
+  return <div className="swap">{ghost && <div className="leave" aria-hidden="true" inert>{ghost}</div>}<div key={k} className={ghost ? 'arrive' : undefined}>{children}</div></div>
 }
 
-const STAGE_OUT_MS = 260
-const STAGE_SKEL_MS = 500
+// Nhịp một lần tải: nhoè loang ra (OUT) → đợi tối thiểu HOLD → đổi sang phim mới khi còn nhoè (chồng mờ XF) → rõ lại (IN).
+// Chạy đủ ba pha kể cả khi mạng nhanh, chỉ ngắn. Chưa có gì để nhoè (hàng mới, lần đầu) thì hiện skeleton tối thiểu SKEL.
+const OUT_MS = 280, HOLD_MS = 80, IN_MS = 380, XF_MS = 220, SKEL_MS = 900
+type Phase = 'skel' | 'out' | 'wait' | 'in' | 'show'
+interface StagedState<T> { shown: T | undefined; prev: T | undefined; phase: Phase; via: 'xf' | 'skel' }
+
+/** Tải sẵn và giải mã ảnh (tối đa 4s) để lúc rõ lại không bị giật vì ảnh chưa kịp hiện. */
+const preload = (urls: string[]) => Promise.race([
+  Promise.all(urls.map((u) => { const im = new Image(); im.src = u; return im.decode().catch(() => {}) })),
+  new Promise((ok) => setTimeout(ok, 4000)),
+])
 
 /**
- * Trình tự tải: phim đang hiện nhoè dần thành skeleton → skeleton giữ tối thiểu STAGE_SKEL_MS (kể cả khi tải xong ngay) → phim mới rõ dần.
- * `key` đổi = một lần tải mới (rỗng = chưa có gì để hiện); `fresh` là dữ liệu của đúng key đó, undefined khi chưa có.
+ * Trình tự tải của một vùng phim. `key` đổi = một lần tải mới (rỗng = chưa có gì để hiện); `fresh` là dữ liệu của đúng key đó, undefined khi chưa có;
+ * `imgs` liệt kê ảnh cần tải sẵn trước khi rõ lại.
  */
-function useStaged<T>(key: string, fresh: T | undefined) {
+function useStaged<T>(key: string, fresh: T | undefined, imgs: (d: T) => string[]): StagedState<T> {
   const [shown, setShown] = useState<T>()
-  const [phase, setPhase] = useState<'skel' | 'out' | 'show'>('skel')
-  const [minDone, setMinDone] = useState(false)
+  const [prev, setPrev] = useState<T>()
+  const [phase, setPhase] = useState<Phase>('skel')
+  const [via, setVia] = useState<'xf' | 'skel'>('skel')
+  const [gate, setGate] = useState(false)
   const cur = useRef({ shown, phase })
   cur.current = { shown, phase }
+  const freshRef = useRef(fresh)
+  freshRef.current = fresh
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+  const run = useRef(0) // đổi mỗi lần key đổi: kết quả preload của lần cũ bị bỏ
+  const swapped = useRef(-1)
+  const later = (fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)) }
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
   useEffect(() => {
-    setMinDone(false)
-    const timers: ReturnType<typeof setTimeout>[] = []
-    const skel = () => { setPhase('skel'); timers.push(setTimeout(() => setMinDone(true), STAGE_SKEL_MS)) }
-    if (!key) { setShown(undefined); skel() }
-    else if (cur.current.shown !== undefined && cur.current.phase !== 'skel') { setPhase('out'); timers.push(setTimeout(skel, STAGE_OUT_MS)) }
-    else skel()
-    return () => timers.forEach(clearTimeout)
+    timers.current.forEach(clearTimeout); timers.current = []
+    run.current++
+    setGate(false); setPrev(undefined)
+    if (key && cur.current.shown !== undefined && cur.current.phase !== 'skel') {
+      setPhase('out')
+      later(() => setPhase('wait'), OUT_MS)
+      later(() => setGate(true), OUT_MS + HOLD_MS)
+    } else {
+      if (!key) setShown(undefined)
+      setPhase('skel')
+      later(() => setGate(true), SKEL_MS)
+    }
   }, [key])
+  const ready = fresh !== undefined
   useEffect(() => {
-    if (key && phase === 'skel' && minDone && fresh !== undefined) { setShown(fresh); setPhase('show') }
-  }, [key, phase, minDone, fresh])
-  return { shown, phase }
+    if (!key || !gate || !ready || (phase !== 'skel' && phase !== 'wait') || swapped.current === run.current) return
+    swapped.current = run.current
+    const id = run.current, from = phase === 'wait' ? cur.current.shown : undefined
+    preload(imgs(freshRef.current as T)).then(() => {
+      if (run.current !== id) return
+      setPrev(from); setVia(from === undefined ? 'skel' : 'xf')
+      setShown(freshRef.current); setPhase('in')
+      later(() => setPrev(undefined), XF_MS)
+      later(() => setPhase('show'), IN_MS)
+    })
+  }, [key, gate, ready, phase]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Bộ lọc SVG chỉ cần chạy khi đang nhoè / rõ lại
+  useEffect(() => (phase === 'out' || phase === 'wait' || phase === 'in' ? holdWarp() : undefined), [phase])
+  return { shown, prev, phase, via }
 }
 
-/** Khung hiển thị theo `phase` của useStaged; phần "main" giữ nguyên chỗ từ show sang out nên thẻ không bị dựng lại. */
-function StageView({ phase, skeleton, children }: { phase: 'skel' | 'out' | 'show'; skeleton: ReactNode; children: ReactNode }) {
+/** Khung hiển thị theo trình tự của useStaged: bản cũ nhoè loang nằm lại để chồng mờ sang bản mới; skeleton chỉ có khi chưa có gì để nhoè. */
+function Staged<T>({ st, skeleton, render }: { st: StagedState<T>; skeleton: ReactNode; render: (d: T) => ReactNode }) {
+  const { shown, prev, phase, via } = st
+  const skel = phase === 'skel' || (phase === 'in' && via === 'skel')
   return (
     <div className={`stage ${phase}`}>
-      {phase !== 'skel' && <div key="m" className="stage-main">{children}</div>}
-      {phase !== 'show' && <div key="s" className="stage-skel">{skeleton}</div>}
+      {prev !== undefined && <div key="o" className="stage-old" aria-hidden="true" inert>{render(prev)}</div>}
+      {shown !== undefined && phase !== 'skel' && <div key="m" className={`stage-main${prev !== undefined ? ' xf' : ''}`}>{render(shown)}</div>}
+      {skel && <div key="s" className="stage-skel">{skeleton}</div>}
     </div>
   )
 }
@@ -354,8 +377,7 @@ function Shelf({ cfg, t }: { cfg: ShelfCfg; t: T }) {
     queryFn: () => fetchResults({ q: '', base, type, year: null }, 1, ROW_MAX, qc),
   })
   // danh-sach/* không lọc được theo loại phim ở API nên lọc ở đây
-  const staged = useStaged(`${base.kind}:${base.slug}:${type}`, q.data && (q.data.items ?? []).filter((i) => !type || itemType(i) === type).slice(0, ROW_MAX))
-  const items = staged.shown ?? []
+  const staged = useStaged(`${base.kind}:${base.slug}:${type}`, q.data && (q.data.items ?? []).filter((i) => !type || itemType(i) === type).slice(0, ROW_MAX), (a) => a.map((m) => m.thumb_url))
   const title = baseLabel(base, t) + (type ? ` · ${t(kindKey(type))}` : '')
   const sub = !type && SHELF_SUB[base.slug] ? t(SHELF_SUB[base.slug]) : ''
   const more = `/tim-kiem?${toParams({ q: '', base, type, year: null })}`
@@ -373,16 +395,14 @@ function Shelf({ cfg, t }: { cfg: ShelfCfg; t: T }) {
         <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setOpen(false)}>{t('cancel')}</button>
         <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={() => { updateShelf(cfg.id, draft); setOpen(false) }}>{t('apply')}</button>
       </ShelfPopup>
-      <StageView phase={staged.phase} skeleton={<div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>}>
-        {items.length ? (
-          <Rail n={items.length}>
-            {items.map((m, i) => {
-              const k = itemType(m)
-              return <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
-            })}
-          </Rail>
-        ) : <p className="muted">{t('shelfEmpty')}</p>}
-      </StageView>
+      <Staged st={staged} skeleton={<div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>} render={(items) => items.length ? (
+        <Rail n={items.length}>
+          {items.map((m) => {
+            const k = itemType(m)
+            return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
+          })}
+        </Rail>
+      ) : <p className="muted">{t('shelfEmpty')}</p>} />
     </section>
   )
 }
@@ -426,7 +446,7 @@ function Shelves({ t }: { t: T }) {
           </section>
         </Reveal>
       )}
-      <button ref={addBtn} data-pop="add-shelf" type="button" className={`btn tall add-shelf${adding ? ' on' : ''}`} aria-expanded={adding} onClick={() => setAdding(!adding)}><PlusIcon size={16} />{t('shelfAdd')}</button>
+      <button ref={addBtn} data-pop="add-shelf" type="button" className={`btn tall add-shelf${adding ? ' on' : ''}`} aria-expanded={adding} onClick={() => setAdding(!adding)}><PlusIcon size={18} />{t('shelfAdd')}<span className="wd">&nbsp;{t('shelfAddWide')}</span></button>
       <ShelfPopup id="add-shelf" anchor={addBtn} align="start" open={adding} onClose={() => setAdding(false)} base={draft.base} type={draft.type} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} t={t}>
         <button type="button" className="btn" style={{ padding: '0 20px' }} onClick={() => setAdding(false)}>{t('cancel')}</button>
         <button type="button" className="btn primary" style={{ padding: '0 20px', fontSize: 16 }} onClick={confirm}>{t('shelfConfirm')}</button>
@@ -558,10 +578,11 @@ export default function Search() {
 
   // Trong một trang: năm mới nhất trước, cùng năm thì điểm cao trước (API không hỗ trợ sắp xếp, nên chỉ sắp trong trang đang xem).
   // Dữ liệu hiển thị đi qua useStaged: hiện cái cũ nhoè dần → skeleton → cái mới (placeholderData chỉ giữ cái cũ trong lúc tải, không đưa ra màn hình)
-  const staged = useStaged(hasApplied ? `${spKey}|${size}` : '', results.data && !results.isPlaceholderData ? results.data : undefined)
+  const staged = useStaged(hasApplied ? `${spKey}|${size}` : '', results.data && !results.isPlaceholderData ? results.data : undefined, (d: Page) => (d.items ?? []).map((m) => m.thumb_url))
   const pageData = staged.shown
-  const items = (pageData?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
+  const itemsOf = (p: Page | undefined) => (p?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
     .sort((a, b) => (b.year || 0) - (a.year || 0) || +(b.tmdb?.vote_average ?? 0) - +(a.tmdb?.vote_average ?? 0))
+  const items = itemsOf(pageData)
   const pg = pageData?.pagination
   const draftCount = (draft.q.trim() ? 1 : 0) + (draft.base ? 1 : 0) + (draft.type ? 1 : 0) + (draft.year && yearOk(draft) ? 1 : 0)
   const empty = pageData && items.length === 0
@@ -586,6 +607,7 @@ export default function Search() {
   // Ô tìm + nút bộ lọc dùng ở hai chỗ: header (desktop) và thanh kính phía trên trang (mobile); CSS ẩn bản không dùng.
   const field = (
     <form className="sb-form" role="search" onSubmit={(e) => { e.preventDefault(); commit(draft) }}>
+      <SearchIcon size={16} />
       <input className="sb-input" value={draft.q} onChange={(e) => patch(e.target.value ? { q: e.target.value, base: null } : { q: '' })} aria-label={t('searchLabel')}
         placeholder={draft.base ? t('searchReplaces', { x: baseLabel(draft.base, t) }) : t('searchPlaceholder')} />
       {draft.q && (
@@ -601,7 +623,7 @@ export default function Search() {
   // Hàng chip bộ lọc + số kết quả: cố định cùng header (desktop) / thanh kính (mobile), chỉ phim cuộn bên dưới.
   const resultsBar = hasApplied && (
     <>
-      <div className="chips"><ActiveChips f={applied} set={setApplied} t={t} /></div>
+      <div className="chips"><ActiveChips f={applied} set={setApplied} t={t} removable={false} /></div>
       {pg && !empty && <span className="count">{t('results', { n: clientType ? items.length : pg.totalItems })}</span>}
     </>
   )
@@ -661,30 +683,31 @@ export default function Search() {
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <QueryState loading={false} error={results.isError} retry={() => results.refetch()} />
             {clientType && items.length > 0 && <p className="count">{t('typeFilterNote')}</p>}
-            <StageView phase={staged.phase} skeleton={<div className="grid big"><Skeletons n={Math.min(size, 12)} label={t('loading')} /></div>}>
-            {empty ? (
-              <div className="noresult">
-                <h1>{kw ? t('noResultsTitleQ', { q: kw }) : t('noResultsTitle')}</h1>
-                <p>{t('noResultsHint')}</p>
-                <div className="row-gap" style={{ marginTop: 8 }}>
-                  {kw
-                    ? <button type="button" className="btn primary tall" onClick={() => { clearAll(); focusInput() }}>{t('retrySearch')}</button>
-                    : <button type="button" className="btn primary tall" onClick={clearAll}>{t('clearFilters')}</button>}
-                  <button type="button" className="btn tall" onClick={() => { setTab('genre'); setPanel(true) }}>{t('browseGenres')}</button>
+            <Staged st={staged} skeleton={<div className="grid big"><Skeletons n={Math.min(size, 12)} label={t('loading')} /></div>} render={(d) => {
+              const its = itemsOf(d)
+              return its.length === 0 ? (
+                <div className="noresult">
+                  <h1>{kw ? t('noResultsTitleQ', { q: kw }) : t('noResultsTitle')}</h1>
+                  <p>{t('noResultsHint')}</p>
+                  <div className="row-gap" style={{ marginTop: 8 }}>
+                    {kw
+                      ? <button type="button" className="btn primary tall" onClick={() => { clearAll(); focusInput() }}>{t('retrySearch')}</button>
+                      : <button type="button" className="btn primary tall" onClick={clearAll}>{t('clearFilters')}</button>}
+                    <button type="button" className="btn tall" onClick={() => { setTab('genre'); setPanel(true) }}>{t('browseGenres')}</button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="grid big">
-                {items.map((m, i) => {
-                  const vote = +(m.tmdb?.vote_average ?? 0)
-                  return (
-                    <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle save={toEntry(m)}
-                      detail={<>{m.year || ''}{m.year && vote > 0 ? ' · ' : ''}{vote > 0 && <b className="vote">{vote.toFixed(1)}</b>}</>} />
-                  )
-                })}
-              </div>
-            )}
-            </StageView>
+              ) : (
+                <div className="grid big">
+                  {its.map((m) => {
+                    const vote = +(m.tmdb?.vote_average ?? 0)
+                    return (
+                      <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle save={toEntry(m)}
+                        detail={<>{m.year || ''}{m.year && vote > 0 ? ' · ' : ''}{vote > 0 && <b className="vote">{vote.toFixed(1)}</b>}</>} />
+                    )
+                  })}
+                </div>
+              )
+            }} />
           </section>
         ) : (
           <div className="search-sections">

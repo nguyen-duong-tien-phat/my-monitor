@@ -4,6 +4,7 @@ import { CloseIcon, ExpandIcon, PlayIcon } from './Icons'
 import { formatClock, titles, useT } from '../i18n'
 import { useWatchTracker } from '../hooks/useWatchTracker'
 import { useLibrary } from '../store/library'
+import { holdWarp } from '../store/warp'
 import { closePlayer, expand, getPlayer, setCinema, setMiniPos, setMiniW, setRect, start, usePlayer } from '../store/player'
 
 /** Báo cho PlayerHost biết ô trống của trang xem nằm ở đâu để đặt iframe đè lên. */
@@ -42,6 +43,27 @@ export default function PlayerHost() {
   const { history } = useLibrary()
   const { t } = useT()
   const cinemaOn = !!playing && !mini && cinema
+  // Đổi tập (play() luôn đưa khung về ảnh bìa chờ bấm phát): khung phim nhoè loang ra (OUT, vẫn giữ tập cũ) → đổi sang tập mới khi còn nhoè (HOLD) → rõ lại (IN).
+  // Lần đầu / đóng / đang thu nhỏ thì đổi ngay.
+  const [shownSrc, setShownSrc] = useState(playing?.src)
+  const [sw, setSw] = useState<'out' | 'wait' | 'in' | null>(null)
+  const [oldStarted, setOldStarted] = useState(false)
+  const src = playing?.src
+  const lastStarted = useRef(started)
+  useEffect(() => {
+    if (src === shownSrc) return
+    if (!shownSrc || !src || mini) { setShownSrc(src); return }
+    const OUT = 280, HOLD = 80, IN = 380
+    const release = holdWarp()
+    setOldStarted(lastStarted.current); setSw('out')
+    const ts = [
+      setTimeout(() => { setSw('wait'); setShownSrc(src) }, OUT),
+      setTimeout(() => setSw('in'), OUT + HOLD),
+      setTimeout(() => { setSw(null); release() }, OUT + HOLD + IN),
+    ]
+    return () => { ts.forEach(clearTimeout); release() }
+  }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { lastStarted.current = started }, [started])
   useEffect(() => {
     if (!cinemaOn) return
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setCinema(false) }
@@ -153,7 +175,7 @@ export default function PlayerHost() {
   return (
     <>
     {!mini && <div className={`cinema-dim${cinemaOn ? ' on' : ''}`} onClick={() => setCinema(false)} aria-hidden="true"><span>{t('cinemaHint')}</span></div>}
-    <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}${cinemaOn ? ' cinema' : ''}`} style={style}>
+    <div className={`ph${mini ? ' mini' : ''}${anim ? ' anim' : ''}${cinemaOn ? ' cinema' : ''}${sw ? ` sw-${sw}` : ''}`} style={style}>
       {ended ? (
         <div className="ph-end" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }}>
           <div>
@@ -164,8 +186,8 @@ export default function PlayerHost() {
         </div>
       ) : thumbOnly ? (
         <div className="ph-thumb" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }} />
-      ) : started ? (
-        <iframe key={playing.src} src={playing.src} title={t('playerTitle', { name: title })}
+      ) : (sw === 'out' ? oldStarted : started) ? (
+        <iframe key={shownSrc ?? playing.src} src={shownSrc ?? playing.src} title={t('playerTitle', { name: title })}
           allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />
       ) : (
         <button type="button" className="ph-start" style={{ backgroundImage: `url(${entry.backdrop || entry.thumb})` }} onClick={start} aria-label={t('startPlay')}>
