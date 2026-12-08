@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { titles } from '../i18n'
-import { CloseIcon } from './Icons'
+import { titles, useT } from '../i18n'
+import { toggleSaved, useLibrary, type Entry } from '../store/library'
+import { BookmarkIcon, CloseIcon } from './Icons'
 import HoverInfo from './HoverInfo'
 
 interface Props {
@@ -14,11 +15,15 @@ interface Props {
   /** Hiện tên còn lại (VI↔gốc) và dòng meta dưới tiêu đề, dùng ở kết quả tìm kiếm */
   detail?: ReactNode
   showAltTitle?: boolean
+  /** Có thì hiện nút lưu (để coi sau) trên thẻ */
+  save?: Entry
   onRemove?: () => void
   removeLabel?: string
 }
 
-export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, onRemove, removeLabel }: Props) {
+export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, save, onRemove, removeLabel }: Props) {
+  const { t } = useT()
+  const isSaved = useLibrary().saved.some((x) => x.slug === save?.slug)
   const title = titles({ name, origin })
   // Popover thông tin khi rê chuột (chỉ desktop có chuột): hiện sau một nhịp để lướt qua không nháy, đi theo con trỏ.
   const slug = /^\/phim\/([^/?#]+)/.exec(to)?.[1]
@@ -40,6 +45,11 @@ export default function PosterCard({ to, thumb, name, origin, sub, detail, showA
         {sub && <small>{sub}</small>}
         {detail && <small>{detail}</small>}
       </Link>
+      {save && (
+        <button type="button" className={`save-btn ${isSaved ? 'on' : ''}`} aria-pressed={isSaved} aria-label={isSaved ? t('watchLaterSaved') : t('watchLater')} title={isSaved ? t('watchLaterSaved') : t('watchLater')} onClick={() => toggleSaved(save)}>
+          <BookmarkIcon size={15} fill={isSaved ? 'currentColor' : 'none'} />
+        </button>
+      )}
       {onRemove && (
         <button type="button" className="icon-btn x" onClick={onRemove} aria-label={removeLabel}>
           <CloseIcon size={14} />

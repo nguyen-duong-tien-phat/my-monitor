@@ -6,8 +6,8 @@ import PosterCard from '../components/PosterCard'
 import { QueryState } from '../components/State'
 import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, SearchIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
-import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type MovieType, type Page } from '../api/movies'
-import { unwatched, useLibrary, type Recent } from '../store/library'
+import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type Item, type MovieType, type Page } from '../api/movies'
+import { unwatched, useLibrary, type Entry, type Recent } from '../store/library'
 import { setPager } from '../store/pager'
 
 type Base = NonNullable<Recent['base']>
@@ -47,6 +47,13 @@ const KIND = {
   list: { cls: 'list', icon: <ListIcon size={15} /> },
   year: { cls: 'year', icon: <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg> },
 } as const
+
+/** Phim trong kết quả/shelf → bản ghi lưu. API đôi khi trả {} cho poster_url, itemType có thể rỗng. */
+const toEntry = (m: Item): Entry => ({
+  slug: m.slug, name: m.name, origin: m.origin_name, thumb: m.thumb_url,
+  backdrop: typeof m.poster_url === 'string' && m.poster_url ? m.poster_url : m.thumb_url,
+  type: itemType(m) ?? 'single',
+})
 
 function Chip({ kind, label, onRemove, removeLabel }: { kind: keyof typeof KIND; label: string; onRemove?: () => void; removeLabel?: string }) {
   return (
@@ -94,7 +101,7 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
       <div className="grid sec">
         {items.map((m) => {
           const k = itemType(m)
-          return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} />
+          return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
         })}
       </div>
     </section>
@@ -390,7 +397,7 @@ export default function Search() {
                 {items.map((m) => {
                   const vote = +(m.tmdb?.vote_average ?? 0)
                   return (
-                    <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle
+                    <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle save={toEntry(m)}
                       detail={<>{m.year || ''}{m.year && vote > 0 ? ' · ' : ''}{vote > 0 && <b className="vote">{vote.toFixed(1)}</b>}</>} />
                   )
                 })}
