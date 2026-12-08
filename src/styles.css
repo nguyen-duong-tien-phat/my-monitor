@@ -333,15 +333,27 @@ html.cinema-on { overflow: hidden; }
 .grid.big .card b { font-size: 16px; margin-top: 12px; }
 .card small { display: block; margin-top: 2px; }
 .card b.vote { display: inline; margin: 0; font: inherit; font-weight: 600; color: var(--gold); }
-.grid.sec { display: flex; gap: 20px; overflow-x: auto; }
+.grid.sec { --rail-gap: 20px; display: flex; gap: var(--rail-gap); overflow-x: auto; }
 .grid.sec .card { flex: none; width: 170px; }
 /* Khung chờ + hiệu ứng thẻ hiện ra khi tải xong */
 @keyframes shimmer { to { background-position: -200% 0; } }
+/* margin âm bù đúng khoảng gap của danh sách để không có bước nhảy lúc bắt đầu */
+@keyframes reveal { from { grid-template-rows: 0fr; opacity: 0; margin-bottom: calc(-1 * var(--sec-gap)); } }
+.reveal { display: grid; grid-template-rows: 1fr; animation: reveal .55s cubic-bezier(.2,.7,.2,1); }
+.reveal > * { min-height: 0; overflow: hidden; }
+@keyframes revealout { to { grid-template-rows: 0fr; opacity: 0; margin-bottom: calc(-1 * var(--sec-gap)); } }
+.reveal.out { animation: revealout .38s cubic-bezier(.4,0,.6,1) forwards; }
+@keyframes cardout { to { opacity: 0; transform: scale(.92); width: 0; margin-right: calc(-1 * var(--rail-gap, 20px)); } }
+.swap { position: relative; }
+@keyframes leave { to { opacity: 0; transform: translateY(-8px); } }
+.leave { position: absolute; top: 0; left: 0; right: 0; z-index: 1; pointer-events: none; animation: leave .24s ease forwards; }
+.leave .reveal, .leave .card.enter { animation: none; }
 @keyframes cardin { from { opacity: 0; transform: translateY(14px); } }
 .skel .frame, .skel i { background: linear-gradient(100deg, var(--panel) 30%, #1f1d29 50%, var(--panel) 70%) 0 0 / 200% 100%; animation: shimmer 1.3s linear infinite; }
 .skel i { display: block; height: 14px; width: 80%; margin-top: 12px; border-radius: 6px; }
 .skel i + i { width: 50%; height: 12px; margin-top: 8px; }
 .card.enter { animation: cardin .45s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.card.leaving { overflow: hidden; pointer-events: none; animation: cardout .3s cubic-bezier(.4,0,.6,1) forwards; }
 .rail { position: relative; }
 /* Mờ tối ở mép còn phim để cuộn (chỉ bên nào có mũi tên) */
 .rail::before, .rail::after { content: ''; position: absolute; top: 0; bottom: 0; width: 72px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .2s; }
@@ -351,7 +363,7 @@ html.cinema-on { overflow: hidden; }
 .rail-btn { position: absolute; z-index: 3; top: 127px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; background: rgba(14,13,18,.8); color: #fff; backdrop-filter: blur(8px); }
 .rail-btn.l { left: 6px; }
 .rail-btn.r { right: 6px; }
-.search-sections { display: flex; flex-direction: column; gap: 28px; }
+.search-sections { --sec-gap: 28px; display: flex; flex-direction: column; gap: var(--sec-gap); }
 .noresult { max-width: 560px; margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
 .noresult h1 { font: 800 40px/1.05 var(--display); letter-spacing: -.03em; text-wrap: balance; }
 .noresult p { font-size: 16px; line-height: 1.6; color: var(--soft); }
@@ -472,11 +484,11 @@ html.cinema-on { overflow: hidden; }
   .section-head .chips > * { flex: none; white-space: nowrap; }
   .pill { height: 32px; padding: 0 14px; display: inline-flex; align-items: center; }
   .search-scroll { padding: 14px var(--pad) calc(var(--dock) + 44px); } /* +44: thanh nav cao thêm khi có phân trang */
-  .search-sections { gap: 24px; }
+  .search-sections { --sec-gap: 24px; }
   .search-sections .count { display: none; }
   .search-sections .section-head { margin-bottom: 12px !important; flex-wrap: nowrap; }
   .search-sections .h2 { font-size: 20px; }
-  .grid.sec { display: flex; overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); gap: 12px; }
+  .grid.sec { display: flex; overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); gap: 12px; --rail-gap: 12px; }
   .grid.sec .card { flex: none; width: 112px; }
   .rail-btn { top: 84px; width: 30px; height: 30px; }
   .rail::before { left: calc(-1 * var(--pad)); width: calc(48px + var(--pad)); }

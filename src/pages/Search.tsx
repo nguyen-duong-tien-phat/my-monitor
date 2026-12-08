@@ -7,7 +7,7 @@ import { QueryState } from '../components/State'
 import { CloseIcon, FilmIcon, FilterIcon, GlobeIcon, ListIcon, NextIcon, PrevIcon, SearchIcon, TagIcon } from '../components/Icons'
 import { kindKey, useT, type T } from '../i18n'
 import { LISTS, byCountry, byGenre, countries, genres, itemType, list, listPaged, search, type Item, type MovieType, type Page } from '../api/movies'
-import { unwatched, useLibrary, type Entry, type Recent } from '../store/library'
+import { unwatched, useLibrary, type Entry, type Recent, type Saved } from '../store/library'
 import { setPager } from '../store/pager'
 
 type Base = NonNullable<Recent['base']>
@@ -94,6 +94,69 @@ function Skeletons({ n, label }: { n: number; label: string }) {
       <div className="frame" /><i /><i />
     </div>
   ))
+}
+
+/** Hàng xuất hiện giữa chừng (vd vừa bấm lưu phim đầu tiên): mở dần chiều cao thay vì đẩy cả trang xuống một nhát. `skip`: có sẵn từ lúc vào trang thì không cần. */
+function Reveal({ skip, leaving, children }: { skip: boolean; leaving?: boolean; children: ReactNode }) {
+  const [anim] = useState(!skip)
+  const [done, setDone] = useState(false)
+  return <div className={leaving ? 'reveal out' : anim && !done ? 'reveal' : undefined} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setDone(true) }}>{children}</div>
+}
+
+/** Danh sách có phần tử bị gỡ thì giữ nó thêm `ms` (đánh dấu `leaving`) để chạy animation thoát, rồi mới bỏ. Phần tử mới chèn lên đầu. */
+function useLingerList<T extends { slug: string }>(items: T[], ms: number) {
+  const [list, setList] = useState(() => items.map((item) => ({ item, leaving: false })))
+  const key = items.map((i) => i.slug).join()
+  useEffect(() => {
+    const cur = new Map(items.map((i) => [i.slug, i]))
+    setList((prev) => {
+      const old = new Set(prev.map((p) => p.item.slug))
+      return [
+        ...items.filter((i) => !old.has(i.slug)).map((item) => ({ item, leaving: false })),
+        ...prev.map((p) => (cur.has(p.item.slug) ? { item: cur.get(p.item.slug)!, leaving: false } : { ...p, leaving: true })),
+      ]
+    })
+    const id = setTimeout(() => setList((prev) => prev.filter((p) => !p.leaving)), ms)
+    return () => clearTimeout(id)
+  }, [key, ms]) // eslint-disable-line react-hooks/exhaustive-deps
+  return list
+}
+
+/** Hàng "Lưu mà chưa coi": mỗi thẻ có nút lưu; bỏ lưu thì thẻ thu lại, hết sạch thì cả hàng khép lại. */
+function SavedRow({ saved, skip, t }: { saved: Saved[]; skip: boolean; t: T }) {
+  const list = useLingerList(saved.slice(0, ROW_MAX), 400)
+  if (!list.length) return null
+  return (
+    <Reveal skip={skip} leaving={saved.length === 0}>
+      <section>
+        <div className="section-head" style={{ marginBottom: 20 }}>
+          <div className="section-title"><h2 className="h2">{t('savedTitle')}</h2><span className="count">{t(saved.length === 1 ? 'nMovies1' : 'nMovies', { n: saved.length })}</span></div>
+          {saved.length > ROW_MAX && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
+        </div>
+        <Rail n={list.length}>
+          {list.map(({ item: m, leaving }, i) => (
+            <PosterCard key={m.slug} index={i} leaving={leaving} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} save={m} />
+          ))}
+        </Rail>
+      </section>
+    </Reveal>
+  )
+}
+
+/** Đổi giữa trang chủ tìm kiếm và kết quả: bản cũ nằm lại thêm chút, mờ dần phía trên trong lúc bản mới hiện ra. */
+function Swap({ k, children }: { k: string; children: ReactNode }) {
+  const prev = useRef({ k, children })
+  const [ghost, setGhost] = useState<ReactNode>(null)
+  useLayoutEffect(() => {
+    if (prev.current.k !== k) setGhost(prev.current.children)
+    prev.current = { k, children }
+  }, [k, children])
+  useEffect(() => {
+    if (!ghost) return
+    const id = setTimeout(() => setGhost(null), 260)
+    return () => clearTimeout(id)
+  }, [ghost])
+  return <div className="swap">{ghost && <div className="leave" aria-hidden="true" inert>{ghost}</div>}{children}</div>
 }
 
 /** Số phim tối đa mỗi hàng ở trang chủ tìm kiếm; hàng luôn một dòng, thừa chiều ngang thì cuộn. */
@@ -198,6 +261,8 @@ function fetchResults(f: Filters, page: number, size: number, qc: QueryClient): 
 export default function Search() {
   const { t } = useT()
   const saved = unwatched(useLibrary())
+  const hadSaved = useRef(saved.length > 0) // có sẵn từ lúc vào trang → không cần animation mở
+  useEffect(() => { if (!saved.length) hadSaved.current = false }, [saved.length])
   const [sp, setSp] = useSearchParams()
   const applied = fromParams(sp)
   const page = Math.max(1, +(sp.get('p') ?? 1) || 1)
@@ -425,7 +490,7 @@ export default function Search() {
 
       {/* Cả trang cuộn; header kính dính ở trên nên phim trượt xuống dưới nó. */}
       <div className="search-scroll">
-        {hasApplied ? (
+        <Swap k={hasApplied ? 'r' : 'h'}>{hasApplied ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <QueryState loading={false} error={results.isError} retry={() => results.refetch()} />
             {clientType && items.length > 0 && <p className="count">{t('typeFilterNote')}</p>}
@@ -456,23 +521,11 @@ export default function Search() {
           </section>
         ) : (
           <div className="search-sections">
-            {saved.length > 0 && (
-              <section>
-                <div className="section-head" style={{ marginBottom: 20 }}>
-                  <div className="section-title"><h2 className="h2">{t('savedTitle')}</h2><span className="count">{t(saved.length === 1 ? 'nMovies1' : 'nMovies', { n: saved.length })}</span></div>
-                  {saved.length > ROW_MAX && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
-                </div>
-                <Rail n={Math.min(saved.length, ROW_MAX)}>
-                  {saved.slice(0, ROW_MAX).map((m, i) => (
-                    <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} />
-                  ))}
-                </Rail>
-              </section>
-            )}
+            <SavedRow saved={saved} skip={hadSaved.current} t={t} />
             <Shelf slug="phim-moi-cap-nhat" title={t('listUpdated')} sub={t('updatedSub')} t={t} />
             <Shelf slug="phim-chieu-rap" title={t('listCinema')} sub={t('cinemaSub')} t={t} />
           </div>
-        )}
+        )}</Swap>
       </div>
     </div>
   )
