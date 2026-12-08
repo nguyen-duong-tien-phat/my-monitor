@@ -17,11 +17,13 @@ interface Props {
   showAltTitle?: boolean
   /** Có thì hiện nút lưu (để coi sau) trên thẻ */
   save?: Entry
+  /** Có thì thẻ trượt lên mờ dần khi xuất hiện, trễ theo thứ tự (tối đa vài thẻ đầu) */
+  index?: number
   onRemove?: () => void
   removeLabel?: string
 }
 
-export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, save, onRemove, removeLabel }: Props) {
+export default function PosterCard({ to, thumb, name, origin, sub, detail, showAltTitle, save, index, onRemove, removeLabel }: Props) {
   const { t } = useT()
   const isSaved = useLibrary().saved.some((x) => x.slug === save?.slug)
   const title = titles({ name, origin })
@@ -33,7 +35,7 @@ export default function PosterCard({ to, thumb, name, origin, sub, detail, showA
   useEffect(() => () => clearTimeout(timer.current), [])
   const canHover = () => !!slug && innerWidth > 640 && matchMedia('(hover: hover) and (pointer: fine)').matches
   return (
-    <div className="card"
+    <div className={`card${index === undefined ? '' : ' enter'}`} style={index === undefined ? undefined : { '--i': Math.min(index, 12) } as React.CSSProperties}
       onMouseEnter={(e) => { cur.current = { x: e.clientX, y: e.clientY }; if (canHover()) timer.current = setTimeout(() => setPos(cur.current), 350) }}
       onMouseMove={(e) => { cur.current = { x: e.clientX, y: e.clientY }; if (pos) setPos(cur.current) }}
       onMouseLeave={() => { clearTimeout(timer.current); setPos(null) }}>

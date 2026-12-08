@@ -335,6 +335,13 @@ html.cinema-on { overflow: hidden; }
 .card b.vote { display: inline; margin: 0; font: inherit; font-weight: 600; color: var(--gold); }
 .grid.sec { display: flex; gap: 20px; overflow-x: auto; }
 .grid.sec .card { flex: none; width: 170px; }
+/* Khung chờ + hiệu ứng thẻ hiện ra khi tải xong */
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes cardin { from { opacity: 0; transform: translateY(14px); } }
+.skel .frame, .skel i { background: linear-gradient(100deg, var(--panel) 30%, #1f1d29 50%, var(--panel) 70%) 0 0 / 200% 100%; animation: shimmer 1.3s linear infinite; }
+.skel i { display: block; height: 14px; width: 80%; margin-top: 12px; border-radius: 6px; }
+.skel i + i { width: 50%; height: 12px; margin-top: 8px; }
+.card.enter { animation: cardin .45s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
 .rail { position: relative; }
 /* Mờ tối ở mép còn phim để cuộn (chỉ bên nào có mũi tên) */
 .rail::before, .rail::after { content: ''; position: absolute; top: 0; bottom: 0; width: 72px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .2s; }

@@ -87,6 +87,15 @@ function ActiveChips({ f, set, t, showType = true }: { f: Filters; set: (n: Part
 }
 
 /** Hàng phim gợi ý ở trạng thái chưa tìm: lấy trang 1 của một danh sách có sẵn của API. */
+/** Khung chờ cùng bố cục thẻ phim (poster 2:3 + hai dòng chữ), dùng khi đang tải kết quả / shelf. */
+function Skeletons({ n, label }: { n: number; label: string }) {
+  return Array.from({ length: n }, (_, i) => (
+    <div key={i} className="card skel" role={i ? undefined : 'status'} aria-label={i ? undefined : label} aria-hidden={i ? true : undefined}>
+      <div className="frame" /><i /><i />
+    </div>
+  ))
+}
+
 /** Số phim tối đa mỗi hàng ở trang chủ tìm kiếm; hàng luôn một dòng, thừa chiều ngang thì cuộn. */
 const ROW_MAX = 10
 
@@ -118,6 +127,14 @@ function Rail({ n, children }: { n: number; children: ReactNode }) {
 function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: string; t: T }) {
   const q = useQuery({ queryKey: ['list', slug, 1], queryFn: () => list(slug) })
   const items = (q.data?.items ?? []).slice(0, ROW_MAX)
+  if (q.isPending) {
+    return (
+      <section>
+        <div className="section-head" style={{ marginBottom: 20 }}><div className="section-title"><h2 className="h2">{title}</h2><span className="count">{sub}</span></div></div>
+        <div className="grid sec"><Skeletons n={ROW_MAX} label={t('loading')} /></div>
+      </section>
+    )
+  }
   if (!items.length) return null
   const more = `/tim-kiem?${toParams({ q: '', base: { kind: 'list', slug, label: title }, type: null, year: null })}`
   return (
@@ -127,9 +144,9 @@ function Shelf({ slug, title, sub, t }: { slug: string; title: string; sub: stri
         <Link to={more} className="btn small">{t('seeAll')}</Link>
       </div>
       <Rail n={items.length}>
-        {items.map((m) => {
+        {items.map((m, i) => {
           const k = itemType(m)
-          return <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
+          return <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} sub={k ? t(kindKey(k)) : undefined} save={toEntry(m)} />
         })}
       </Rail>
     </section>
@@ -410,7 +427,7 @@ export default function Search() {
       <div className="search-scroll">
         {hasApplied ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <QueryState loading={results.isLoading} error={results.isError} retry={() => results.refetch()} />
+            <QueryState loading={false} error={results.isError} retry={() => results.refetch()} />
             {clientType && items.length > 0 && <p className="count">{t('typeFilterNote')}</p>}
             {empty ? (
               <div className="noresult">
@@ -423,12 +440,14 @@ export default function Search() {
                   <button type="button" className="btn tall" onClick={() => { setTab('genre'); setPanel(true) }}>{t('browseGenres')}</button>
                 </div>
               </div>
+            ) : results.isLoading ? (
+              <div className="grid big"><Skeletons n={Math.min(size, 12)} label={t('loading')} /></div>
             ) : results.data && (
               <div className="grid big" style={{ opacity: results.isPlaceholderData ? .5 : 1 }}>
-                {items.map((m) => {
+                {items.map((m, i) => {
                   const vote = +(m.tmdb?.vote_average ?? 0)
                   return (
-                    <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle save={toEntry(m)}
+                    <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb_url} name={m.name} origin={m.origin_name} showAltTitle save={toEntry(m)}
                       detail={<>{m.year || ''}{m.year && vote > 0 ? ' · ' : ''}{vote > 0 && <b className="vote">{vote.toFixed(1)}</b>}</>} />
                   )
                 })}
@@ -444,8 +463,8 @@ export default function Search() {
                   {saved.length > ROW_MAX && <Link to="/cua-toi" className="btn small">{t('seeAll')}</Link>}
                 </div>
                 <Rail n={Math.min(saved.length, ROW_MAX)}>
-                  {saved.slice(0, ROW_MAX).map((m) => (
-                    <PosterCard key={m.slug} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} />
+                  {saved.slice(0, ROW_MAX).map((m, i) => (
+                    <PosterCard key={m.slug} index={i} to={`/phim/${m.slug}`} thumb={m.thumb} name={m.name} origin={m.origin} sub={t(kindKey(m.type))} />
                   ))}
                 </Rail>
               </section>
