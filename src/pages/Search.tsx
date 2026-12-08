@@ -248,7 +248,9 @@ export default function Search() {
   const clearText = () => { patch({ q: '' }); setSp(toParams({ ...applied, q: '' })); focusInput() }
   const clearAll = () => { setDraft({ q: '', base: null, type: null, year: null }); setSp(new URLSearchParams()) }
 
+  // Trong một trang: năm mới nhất trước, cùng năm thì điểm cao trước (API không hỗ trợ sắp xếp, nên chỉ sắp trong trang đang xem).
   const items = (results.data?.items ?? []).filter((i) => !clientType || itemType(i) === applied.type)
+    .sort((a, b) => (b.year || 0) - (a.year || 0) || +(b.tmdb?.vote_average ?? 0) - +(a.tmdb?.vote_average ?? 0))
   const pg = results.data?.pagination
   const tabs: { id: Tab; label: string }[] = [
     { id: 'genre', label: t('tabGenre') },
