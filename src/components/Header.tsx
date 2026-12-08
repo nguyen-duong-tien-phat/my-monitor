@@ -158,6 +158,8 @@ export default function Header({ center, sub, logo = true }: { center?: ReactNod
     addEventListener('scroll', on, { passive: true })
     return () => removeEventListener('scroll', on)
   }, [])
+  // kiểu transition vào của header theo trang (xem cuối styles.css)
+  const kind = pathname === '/' ? 'home' : pathname.startsWith('/phim') ? 'watch' : pathname.startsWith('/tim-kiem') ? 'search' : 'me'
   const links = [
     { to: '/', end: true, icon: <HomeIcon />, label: t('navHome') },
     { to: '/tim-kiem', end: false, icon: <SearchIcon />, label: t('navSearch') },
@@ -209,12 +211,12 @@ export default function Header({ center, sub, logo = true }: { center?: ReactNod
   if (pg) slots.current = pageSeq(pg.page, pg.total).length
   const pw = slots.current * 32 + 2 * 30 + 24
   return (
-    <header className={`header${stuck ? ' stuck' : ''}`}>
+    <header className={`header${stuck ? ' stuck' : ''}`} data-kind={kind}>
       <div className="header-main">
       {logo && <Link to="/" className="logo" aria-label={t('appName')} title={t('appName')}>
         <svg aria-hidden="true" width="40" height="28" viewBox="5.5 13.5 53 37" fill="none" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M8 30V24a8 8 0 0 1 16 0V30M24 24a8 8 0 0 1 16 0V30M40 24a8 8 0 0 1 16 0V30" stroke="#D8AE7E" />
-          <path d="M8 34V40a8 8 0 0 0 16 0V34M24 40a8 8 0 0 0 16 0V34M40 40a8 8 0 0 0 16 0V34" stroke="#9A6236" />
+          <path pathLength="1" strokeDasharray="1 1" d="M8 30V24a8 8 0 0 1 16 0V30M24 24a8 8 0 0 1 16 0V30M40 24a8 8 0 0 1 16 0V30" stroke="#D8AE7E" />
+          <path pathLength="1" strokeDasharray="1 1" d="M8 34V40a8 8 0 0 0 16 0V34M24 40a8 8 0 0 0 16 0V34M40 40a8 8 0 0 0 16 0V34" stroke="#9A6236" />
         </svg>
         {!center && <span className="logo-text">{t('appName')}</span>}
       </Link>}

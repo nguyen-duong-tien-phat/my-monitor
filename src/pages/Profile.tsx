@@ -28,7 +28,7 @@ export default function Profile() {
 
   return (
     <div className={`fit-page${boot ? ' booting' : ''}`}>
-      <Header center={<div className="header-title"><h1 className="h2">{t('mineTitle')}</h1><span className="muted">{t('mineSub')}</span></div>} />
+      <Header logo={false} center={<div className="header-title"><h1 className="h2 ttl" aria-label={t('mineTitle')}>{[...t('mineTitle')].map((c, i) => <span key={i} className="ltr" aria-hidden="true" style={{ ['--i' as string]: i }}>{c}</span>)}<i className="ttl-line" aria-hidden="true" /></h1><span className="muted">{t('mineSub')}</span></div>} />
       <div className="page-title boot-in"> {/* chỉ mobile: ở desktop tiêu đề nằm trên header */}
         <div className="section-title"><div className="h2" style={{ fontSize: 'clamp(28px, 5vh, 40px)' }}>{t('mineTitle')}</div></div>
       </div>

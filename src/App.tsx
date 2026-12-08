@@ -23,7 +23,7 @@ function useRouteTransition() {
     const small = innerWidth <= 640
     el.style.setProperty('--rx', to === 3 || from === 3 ? '0px' : `${(to > from ? 1 : -1) * (small ? 32 : 48)}px`)
     el.classList.add('route-in')
-    const id = setTimeout(() => el.classList.remove('route-in'), 800)
+    const id = setTimeout(() => el.classList.remove('route-in'), 1300) // dài hơn animation lâu nhất của header (~1,2s)
     return () => clearTimeout(id)
   }, [pathname])
 }
