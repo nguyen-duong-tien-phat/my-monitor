@@ -336,7 +336,12 @@ html.cinema-on { overflow: hidden; }
 .grid.sec { display: flex; gap: 20px; overflow-x: auto; }
 .grid.sec .card { flex: none; width: 170px; }
 .rail { position: relative; }
-.rail-btn { position: absolute; top: 127px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; background: rgba(14,13,18,.8); color: #fff; backdrop-filter: blur(8px); }
+/* Mờ tối ở mép còn phim để cuộn (chỉ bên nào có mũi tên) */
+.rail::before, .rail::after { content: ''; position: absolute; top: 0; bottom: 0; width: 72px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.rail::before { left: 0; background: linear-gradient(90deg, var(--bg), rgba(14,13,18,0)); }
+.rail::after { right: 0; background: linear-gradient(270deg, var(--bg), rgba(14,13,18,0)); }
+.rail.fade-l::before, .rail.fade-r::after { opacity: 1; }
+.rail-btn { position: absolute; z-index: 3; top: 127px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid rgba(255,255,255,.2); border-radius: 50%; background: rgba(14,13,18,.8); color: #fff; backdrop-filter: blur(8px); }
 .rail-btn.l { left: 6px; }
 .rail-btn.r { right: 6px; }
 .search-sections { display: flex; flex-direction: column; gap: 28px; }
@@ -467,6 +472,8 @@ html.cinema-on { overflow: hidden; }
   .grid.sec { display: flex; overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); gap: 12px; }
   .grid.sec .card { flex: none; width: 112px; }
   .rail-btn { top: 84px; width: 30px; height: 30px; }
+  .rail::before { left: calc(-1 * var(--pad)); width: calc(48px + var(--pad)); }
+  .rail::after { right: calc(-1 * var(--pad)); width: calc(48px + var(--pad)); }
   .grid, .grid.big { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
   .grid.sec { display: flex; }
   .card b, .grid.big .card b { margin-top: 8px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

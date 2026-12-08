@@ -107,7 +107,7 @@ function Rail({ n, children }: { n: number; children: ReactNode }) {
   }, [n])
   const go = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: 'smooth' })
   return (
-    <div className="rail">
+    <div className={`rail${edge.l ? ' fade-l' : ''}${edge.r ? ' fade-r' : ''}`}>
       <div className="grid sec" ref={ref} onScroll={update}>{children}</div>
       {edge.l && <button type="button" className="rail-btn l" aria-label={t('scrollPrev')} onClick={() => go(-1)}><PrevIcon size={16} /></button>}
       {edge.r && <button type="button" className="rail-btn r" aria-label={t('scrollNext')} onClick={() => go(1)}><NextIcon size={16} /></button>}
